@@ -20,6 +20,12 @@ upstreams:
     tls:
       verify: true
 
+# Config global del plugin extract-soe: la lista de nombres bajo los que puede venir
+# el SOE se define UNA sola vez aquí (ni por servicio ni en el código Lua).
+plugin_metadata:
+  - id: extract-soe
+    param_names: ["concof_pharmacy", "soe", "idFarmacia", "pharmacy", "pharmacyId", "farmacia", "pharmacyCode", "client_id"]
+
 services:
 
   # NFV: extracción de SOE + validación de condiciones + log a fichero nfv.log
@@ -29,7 +35,6 @@ services:
     plugins:
       extract-soe:
         service: "Verifica"
-        param_names: ["concof_pharmacy", "soe", "idFarmacia", "pharmacy", "pharmacyId", "farmacia"]
       validate-conditions:
         validation_uri: "http://farmameterms:8001/check-condiciones"
         timeout: 1000
@@ -45,7 +50,6 @@ services:
     plugins:
       extract-soe:
         service: "RecetaPrivada"
-        param_names: ["concof_pharmacy", "soe", "idFarmacia", "pharmacy", "pharmacyId", "farmacia"]
       validate-conditions:
         validation_uri: "http://farmameterms:8001/check-condiciones"
         timeout: 1000
