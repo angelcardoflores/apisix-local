@@ -1,5 +1,15 @@
 services:
 
+  # Ajusta permisos del volumen de logs (compartido con Fluent Bit / logrotate) para que
+  # los workers de APISIX (que corren como 'nobody') puedan crear sus ficheros por worker.
+  # Un volumen recién creado hereda apisix:apisix 755 de la imagen y el worker no podría
+  # escribir -> sin logs -> Fluent Bit no envía nada a Kafka. Corre una vez y sale.
+  logs-init:
+    image: busybox
+    command: sh -c "chmod 777 /logs"
+    volumes:
+      - apisix-logs:/logs
+
   apisix:
     build:
       context: ./apisix
@@ -24,8 +34,12 @@ services:
     ports:
       - "9080:9080"
     depends_on:
-      - farmameterms
-      - kafka
+      logs-init:
+        condition: service_completed_successfully
+      farmameterms:
+        condition: service_started
+      kafka:
+        condition: service_started
 
   farmameterms:
     build:
