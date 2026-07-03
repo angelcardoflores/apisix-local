@@ -30,6 +30,16 @@ upstreams:
     tls:
       verify: true
 
+  # NotificaMES — (preproducción)
+  - id: notificames
+    nodes:
+      "notificameespre.nodofarma.es:443": 1
+    scheme: https
+    pass_host: rewrite
+    upstream_host: "notificameespre.nodofarma.es"
+    tls:
+      verify: true
+
 # Config global del plugin extract-soe: la lista de nombres bajo los que puede venir
 # el SOE se define UNA sola vez aquí (ni por servicio ni en el código Lua).
 plugin_metadata:
@@ -68,6 +78,8 @@ services:
         include_req_body: true
         include_resp_body: true
 
+  # RecetaPapel: mismo pipeline; en farmameterms el servicio es "RecetaPapel" y el log va
+  # al fichero recetaPapel.log (→ Fluent Bit → topic logs-recetaPapel).
   - id: recetaPapel-service
     upstream_id: recetaPapel
     plugins:
@@ -81,10 +93,24 @@ services:
         include_req_body: true
         include_resp_body: true
 
+  # NotificaMES: mismo pipeline; en farmameterms el servicio es "NotificaMES" y el log va
+  # al fichero notificames.log (→ Fluent Bit → topic logs-notificames).
+  - id: notificames-service
+    upstream_id: notificames
+    plugins:
+      extract-soe:
+        service: "NotificaMES"
+      validate-conditions:
+        validation_uri: "http://farmameterms:8001/check-condiciones"
+        timeout: 1000
+      file-logger-pw:
+        path: "/usr/local/apisix/logs/notificames.log"
+        include_req_body: true
+        include_resp_body: true
+
 routes:
 
   # ===================== NFV =====================
-
   # Token NFV: valida y sustituye las credenciales del body por las del colegio.
   - id: nfv-token
     uri: /verify/3.0/oauth
@@ -112,7 +138,6 @@ routes:
         include_resp_body: true
 
   # ============ REP (Receta Electrónica Privada) ============
-
   # Token REP: valida y sustituye las credenciales por las del colegio (password grant).
   - id: rep-token
     uri: /rmep/api/oauth/token
@@ -143,7 +168,6 @@ routes:
 
   
   # ============ ValidacionPapel ============
-
   # Token ValidacionPapel: valida y sustituye las credenciales por las del colegio (password grant).
   - id: recetaPapel-token
     uri: /recetaPapel/api/oauth/token
@@ -171,6 +195,13 @@ routes:
     uri: /recetaPapel/*
     service_id: recetaPapel-service
     priority: 15
+
+  # ============ NotificaMES ============
+  # NotiticaMES: valida condiciones (SOE en el path o, si no, en el body) y log a notificames.log.
+  - id: notificames-all
+    uri: /stockfarma/*
+    service_id: notificames-service
+    priority: 20
 
   # ===================== Catch-all NFV =====================
   # Cualquier otra ruta bajo prepronfvn.nodofarma.es/* — valida y registra.
