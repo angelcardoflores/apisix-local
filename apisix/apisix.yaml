@@ -20,6 +20,16 @@ upstreams:
     tls:
       verify: true
 
+  # RecetaPapel — (preproducción)
+  - id: recetaPapel
+    nodes:
+      "validarecetapre.nodofarma.es:443": 1
+    scheme: https
+    pass_host: rewrite
+    upstream_host: "validarecetapre.nodofarma.es"
+    tls:
+      verify: true
+
 # Config global del plugin extract-soe: la lista de nombres bajo los que puede venir
 # el SOE se define UNA sola vez aquí (ni por servicio ni en el código Lua).
 plugin_metadata:
@@ -55,6 +65,19 @@ services:
         timeout: 1000
       file-logger-pw:
         path: "/usr/local/apisix/logs/rmep.log"
+        include_req_body: true
+        include_resp_body: true
+
+  - id: recetaPapel-service
+    upstream_id: recetaPapel
+    plugins:
+      extract-soe:
+        service: "RecetaPapel"
+      validate-conditions:
+        validation_uri: "http://farmameterms:8001/check-condiciones"
+        timeout: 1000
+      file-logger-pw:
+        path: "/usr/local/apisix/logs/recetaPapel.log"
         include_req_body: true
         include_resp_body: true
 
@@ -116,6 +139,37 @@ routes:
   - id: rep-all
     uri: /rmep/*
     service_id: rep-service
+    priority: 15
+
+  
+  # ============ ValidacionPapel ============
+
+  # Token ValidacionPapel: valida y sustituye las credenciales por las del colegio (password grant).
+  - id: recetaPapel-token
+    uri: /recetaPapel/api/oauth/token
+    service_id: recetaPapel-service
+    priority: 20
+    plugins:
+      check-authorization:
+        authorization_uri: "http://farmameterms:8001/check-authorization"
+        timeout: 1000
+      rep-token-rewrite: {}
+
+  # Refresh ValidacionPapel: solo lleva refresh_token (sin credenciales ni SOE) → passthrough + log a recetaPapel.log.
+  - id: recetaPapel-refresh
+    uri: /recetaPapel/api/oauth/refresh
+    upstream_id: recetaPapel
+    priority: 20
+    plugins:
+      file-logger-pw:
+        path: "/usr/local/apisix/logs/recetaPapel.log"
+        include_req_body: true
+        include_resp_body: true
+
+  # Resto de la ValidacionPapel: valida condiciones (SOE en el path o, si no, en el body) y log a recetaPapel.log.
+  - id: recetaPapel-all
+    uri: /recetaPapel/*
+    service_id: recetaPapel-service
     priority: 15
 
   # ===================== Catch-all NFV =====================
