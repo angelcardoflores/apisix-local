@@ -71,6 +71,7 @@ plugins:
   - ext-plugin-post-resp
   - extract-soe
   - validate-conditions
+  - check-authorization
   - nfv-token-rewrite
   - rep-token-rewrite
   - file-logger-pw

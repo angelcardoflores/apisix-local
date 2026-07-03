@@ -68,6 +68,9 @@ routes:
     service_id: nfv-service
     priority: 20
     plugins:
+      check-authorization:
+        authorization_uri: "http://farmameterms:8001/check-authorization"
+        timeout: 1000
       nfv-token-rewrite: {}
 
   # Pings NFV (health-check): passthrough sin validar, log a nfv.log.
@@ -93,6 +96,9 @@ routes:
     service_id: rep-service
     priority: 20
     plugins:
+      check-authorization:
+        authorization_uri: "http://farmameterms:8001/check-authorization"
+        timeout: 1000
       rep-token-rewrite: {}
 
   # Refresh REP: solo lleva refresh_token (sin credenciales ni SOE) → passthrough + log a rmep.log.
