@@ -315,7 +315,16 @@ local function redact_body(tbl, key)
 end
 
 
-_M.access = log_util.check_and_read_req_body
+-- Igual que el file-logger oficial (lee el body en la fase 'access'), pero además
+-- fija una copia del body ORIGINAL en ctx. Así, si un plugin lo modifica después en
+-- 'before_proxy' (p.ej. strip-json-fields), el log conserva el body tal como lo envió
+-- el cliente (auditoría), aunque al upstream se envíe ya modificado.
+function _M.access(conf, ctx)
+    log_util.check_and_read_req_body(conf, ctx)
+    if conf.include_req_body then
+        ctx.__orig_req_body = ngx.req.get_body_data()
+    end
+end
 
 
 function _M.body_filter(conf, ctx)
@@ -330,6 +339,12 @@ function _M.log(conf, ctx)
     end
 
     if type(entry) == "table" then
+        -- 0) Usar el body ORIGINAL capturado en 'access' (antes de before_proxy), para que
+        --    el log no refleje recortes/reescrituras hechas justo antes de proxiar al upstream.
+        if type(entry.request) == "table" and ctx.__orig_req_body then
+            entry.request.body = ctx.__orig_req_body
+        end
+
         -- 1) Compactar bodies JSON (string -> objeto anidado): fuera whitespace y doble-escapado.
         maybe_decode_json(entry.request, "body")
         maybe_decode_json(entry.response, "body")
