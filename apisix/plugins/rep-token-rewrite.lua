@@ -7,10 +7,9 @@ local schema = {
     type = "object",
     properties = {
         -- Fallbacks opcionales si no se quieren usar variables de entorno.
-        username    = { type = "string" },
-        password    = { type = "string" },
-        scope       = { type = "string" },
-        application = { type = "string" }
+        username = { type = "string" },
+        password = { type = "string" },
+        scope    = { type = "string" }
     }
 }
 
@@ -42,14 +41,14 @@ function _M.rewrite(conf, ctx)
     local password = util.non_empty(env_password) or util.non_empty(conf.password)
     local scope    = util.non_empty(conf.scope)   or util.non_empty(env_scope)
 
-    -- 'application' se CONSERVA del request original del cliente (identifica su software);
-    -- solo si el cliente no lo manda usamos el valor por defecto (env/config).
+    -- 'application' es opcional: se conserva EXACTAMENTE lo que envíe el cliente
+    -- (si no lo manda, no se añade al body). El gateway no lo genera.
     ngx.req.read_body()
     local post_args = ngx.req.get_post_args()
     local application = util.form_value(post_args, "application")
 
     if not username or not password or not scope then
-        core.log.error("rep-token-rewrite: faltan username/password/scope/application.")
+        core.log.error("rep-token-rewrite: faltan username/password/scope.")
         return core.response.exit(500, { message = "Error de configuración interna en el Gateway" })
     end
 
@@ -60,11 +59,11 @@ function _M.rewrite(conf, ctx)
         { "scope",      scope },
         { "pharmacy",   soe },
     }
-    
+
     if application then
         fields[#fields + 1] = { "application", application }
     end
-    
+
     util.write_form_body(fields)
 end
 
