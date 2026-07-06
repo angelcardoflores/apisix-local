@@ -75,6 +75,7 @@ plugins:
   - nfv-token-rewrite
   - rep-token-rewrite
   - file-logger-pw
+  - strip-json-fields
 
 nginx_config:
   # Expone estas variables del entorno a los workers de nginx (directivas `env`),

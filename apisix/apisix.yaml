@@ -185,6 +185,20 @@ routes:
         include_req_body: true
         include_resp_body: true
 
+  # registrarActividad REP: nuestra API añade precio/identificadoresProducto/hojaHCP,
+  # campos que Nodofarma no espera. Se eliminan justo antes de proxiar (before_proxy),
+  # así el log/Kafka de rmep.log conserva el body original con esos campos.
+  - id: rep-registrarActividad
+    uri: /rmep/registrarActividad
+    service_id: rep-service
+    priority: 20
+    plugins:
+      strip-json-fields:
+        fields:
+          - precio
+          - identificadoresProducto
+          - hojaHCP
+
   # Resto de la REP: valida condiciones (SOE en el path o, si no, en el body) y log a rmep.log.
   - id: rep-all
     uri: /rmep/*
