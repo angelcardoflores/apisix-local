@@ -84,4 +84,3 @@ nginx_config:
     - COF_CLIENT_SECRET
     - NFV_SCOPE
     - REP_SCOPE
-    - REP_APPLICATION

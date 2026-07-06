@@ -26,7 +26,6 @@ local _M = {
 local env_username    = os.getenv("COF_CLIENT_ID")
 local env_password    = os.getenv("COF_CLIENT_SECRET")
 local env_scope       = os.getenv("REP_SCOPE")
-local env_application = os.getenv("REP_APPLICATION")
 
 function _M.check_schema(conf)
     return core.schema.check(schema, conf)
@@ -41,14 +40,13 @@ function _M.rewrite(conf, ctx)
     -- Credenciales y scope: los ponemos nosotros (entorno, con fallback a config).
     local username = util.non_empty(env_username) or util.non_empty(conf.username)
     local password = util.non_empty(env_password) or util.non_empty(conf.password)
-    local scope    = util.non_empty(env_scope)    or util.non_empty(conf.scope)
+    local scope    = util.non_empty(conf.scope)   or util.non_empty(env_scope)
 
     -- 'application' se CONSERVA del request original del cliente (identifica su software);
     -- solo si el cliente no lo manda usamos el valor por defecto (env/config).
     ngx.req.read_body()
     local post_args = ngx.req.get_post_args()
     local application = util.form_value(post_args, "application")
-        or util.non_empty(env_application)
         or util.non_empty(conf.application)
 
     if not username or not password or not scope or not application then

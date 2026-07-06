@@ -39,6 +39,16 @@ upstreams:
     upstream_host: "notificameespre.nodofarma.es"
     tls:
       verify: true
+  
+  # PreciosNotificados — (preproducción)
+  - id: preciosNotificados
+    nodes:
+      "prenopre.nodofarma.es:443": 1
+    scheme: https
+    pass_host: rewrite
+    upstream_host: "prenopre.nodofarma.es"
+    tls:
+      verify: true
 
 # Config global del plugin extract-soe: la lista de nombres bajo los que puede venir
 # el SOE se define UNA sola vez aquí (ni por servicio ni en el código Lua).
@@ -105,6 +115,21 @@ services:
         timeout: 1000
       file-logger-pw:
         path: "/usr/local/apisix/logs/notificames.log"
+        include_req_body: true
+        include_resp_body: true
+  
+  # PreciosNotificados: mismo pipeline; en farmameterms el servicio es "PreciosNotificados" y el log va
+  # al fichero preciosNotificados.log (→ Fluent Bit → topic logs-preciosNotificados).
+  - id: preciosNotificados-service
+    upstream_id: preciosNotificados
+    plugins:
+      extract-soe:
+        service: "PreciosNotificados"
+      validate-conditions:
+        validation_uri: "http://farmameterms:8001/check-condiciones"
+        timeout: 1000
+      file-logger-pw:
+        path: "/usr/local/apisix/logs/preciosNotificados.log"
         include_req_body: true
         include_resp_body: true
 
@@ -202,6 +227,36 @@ routes:
     uri: /stockfarma/*
     service_id: notificames-service
     priority: 20
+
+   # ============ PreciosNotificados ============
+  # Token PreciosNotificados: valida y sustituye las credenciales por las del colegio (password grant).
+  - id: preciosNotificados-token
+    uri: /preno/api/oauth/token
+    service_id: preciosNotificados-service
+    priority: 20
+    plugins:
+      check-authorization:
+        authorization_uri: "http://farmameterms:8001/check-authorization"
+        timeout: 1000
+      rep-token-rewrite: 
+        scope: "GenericTokenPrenoScope"
+
+  # Refresh PreciosNotificados: solo lleva refresh_token (sin credenciales ni SOE) → passthrough + log a preciosNotificados.log.
+  - id: preciosNotificados-ref
+    uri: /preno/api/oauth/refresh
+    upstream_id: preciosNotificados
+    priority: 20
+    plugins:
+      file-logger-pw:
+        path: "/usr/local/apisix/logs/preciosNotificados.log"
+        include_req_body: true
+        include_resp_body: true
+
+  # Resto de los PreciosNotificados: valida condiciones (SOE en el path o, si no, en el body) y log a preciosNotificados.log.
+  - id: preciosNotificados-all
+    uri: /preno/*
+    service_id: preciosNotificados-service
+    priority: 15
 
   # ===================== Catch-all NFV =====================
   # Cualquier otra ruta bajo prepronfvn.nodofarma.es/* — valida y registra.
