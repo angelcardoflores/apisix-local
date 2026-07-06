@@ -228,7 +228,7 @@ routes:
     service_id: notificames-service
     priority: 20
 
-   # ============ PreciosNotificados ============
+  # ============ PreciosNotificados ============
   # Token PreciosNotificados: valida y sustituye las credenciales por las del colegio (password grant).
   - id: preciosNotificados-token
     uri: /preno/api/oauth/token

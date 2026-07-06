@@ -47,22 +47,25 @@ function _M.rewrite(conf, ctx)
     ngx.req.read_body()
     local post_args = ngx.req.get_post_args()
     local application = util.form_value(post_args, "application")
-        or util.non_empty(conf.application)
 
-    if not username or not password or not scope or not application then
+    if not username or not password or not scope then
         core.log.error("rep-token-rewrite: faltan username/password/scope/application.")
         return core.response.exit(500, { message = "Error de configuración interna en el Gateway" })
     end
 
-    -- REP usa OAuth 'password grant' e identifica la farmacia en 'pharmacy'.
-    util.write_form_body({
-        { "grant_type",  "password" },
-        { "username",    username },
-        { "password",    password },
-        { "scope",       scope },
-        { "application", application },
-        { "pharmacy",    soe },
-    })
+    local fields = {
+        { "grant_type", "password" },
+        { "username",   username },
+        { "password",   password },
+        { "scope",      scope },
+        { "pharmacy",   soe },
+    }
+    
+    if application then
+        fields[#fields + 1] = { "application", application }
+    end
+    
+    util.write_form_body(fields)
 end
 
 return _M
