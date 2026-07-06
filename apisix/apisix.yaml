@@ -198,6 +198,14 @@ routes:
           - precio
           - identificadoresProducto
           - hojaHCP
+      # Override de file-logger-pw solo en esta ruta: snapshot del body original en
+      # 'access' (con soporte de fichero temporal), para conservar en el log los campos
+      # que strip-json-fields quita antes de proxiar, incluso con bodies grandes.
+      file-logger-pw:
+        path: "/usr/local/apisix/logs/rmep.log"
+        include_req_body: true
+        include_resp_body: true
+        snapshot_original_body: true
 
   # Resto de la REP: valida condiciones (SOE en el path o, si no, en el body) y log a rmep.log.
   - id: rep-all

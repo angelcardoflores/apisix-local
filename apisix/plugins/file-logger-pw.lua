@@ -59,6 +59,11 @@ local schema = {
         },
         max_req_body_bytes = {type = "integer", minimum = 1, default = 524288},
         max_resp_body_bytes = {type = "integer", minimum = 1, default = 524288},
+        -- Fija una copia del body de request en 'access' para que el log conserve el
+        -- original aunque un plugin lo modifique en 'before_proxy' (p.ej. strip-json-fields).
+        -- Off por defecto: actívalo SOLO en rutas con recorte/modificación post-access,
+        -- para no pagar la lectura extra en el resto.
+        snapshot_original_body = {type = "boolean", default = false},
         match = {
             type = "array",
             maxItems = 20,
@@ -315,14 +320,38 @@ local function redact_body(tbl, key)
 end
 
 
--- Igual que el file-logger oficial (lee el body en la fase 'access'), pero además
--- fija una copia del body ORIGINAL en ctx. Así, si un plugin lo modifica después en
--- 'before_proxy' (p.ej. strip-json-fields), el log conserva el body tal como lo envió
--- el cliente (auditoría), aunque al upstream se envíe ya modificado.
+-- Lee el body de request respetando el tope y el caso en que nginx lo vuelca a un
+-- fichero temporal (bodies mayores que client_body_buffer_size, ~16 KiB por defecto).
+-- Igual que hace el propio file-logger al loguear, pero aquí para capturar la copia
+-- en la fase 'access', antes de que 'before_proxy' pueda modificar el body.
+local function capture_req_body(max_bytes)
+    local body = ngx.req.get_body_data()
+    if not body then
+        local fname = ngx.req.get_body_file()
+        if fname then
+            local f = io.open(fname, "r")
+            if f then
+                body = f:read("*a")
+                f:close()
+            end
+        end
+    end
+    if body and max_bytes and #body > max_bytes then
+        body = string.sub(body, 1, max_bytes)
+    end
+    return body
+end
+
+
+-- Igual que el file-logger oficial (lee el body en 'access'), pero si
+-- 'snapshot_original_body' está activo fija una copia del body ORIGINAL en ctx
+-- (con soporte de body volcado a fichero y capeo a max_req_body_bytes). Así, si un
+-- plugin lo modifica luego en 'before_proxy' (p.ej. strip-json-fields), el log
+-- conserva el body tal como lo envió el cliente, aunque al upstream vaya modificado.
 function _M.access(conf, ctx)
     log_util.check_and_read_req_body(conf, ctx)
-    if conf.include_req_body then
-        ctx.__orig_req_body = ngx.req.get_body_data()
+    if conf.include_req_body and conf.snapshot_original_body then
+        ctx.__orig_req_body = capture_req_body(conf.max_req_body_bytes or 524288)
     end
 end
 
