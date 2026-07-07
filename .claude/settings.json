@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl.exe -s -w '\\\\nHTTP %{http_code}\\\\n' -X POST http://localhost:8001/check-authorization -H 'Content-Type: application/x-www-form-urlencoded' --data 'username=290999&password=_Malaga2019&grant_type=password&pharmacy=290999')",
+      "Bash(docker compose *)",
+      "Bash(SCRATCH=\"/c/Users/jlruiz/AppData/Local/Temp/claude/c--Users-jlruiz-source-repos-GitHub-apisix-local/f87718a1-a3f6-4531-b40e-76609fd53c12/scratchpad/swagger\" *)",
+      "Read(//c/Users/jlruiz/AppData/Local/Temp/claude/c--Users-jlruiz-source-repos-GitHub-apisix-local/f87718a1-a3f6-4531-b40e-76609fd53c12/scratchpad/swagger/**)",
+      "Bash(python3 gen_example.py rmep.json \"/rmep/consultarReceta/idFarmacia/{idFarmacia}/idAcceso/{idAcceso}\" post)",
+      "Bash(python3 gen_example.py rmep.json \"/rmep/listadoElaboracionFMVI\" post)",
+      "Bash(curl.exe -s -w '\\\\nHTTP %{http_code}\\\\n' -X POST http://localhost:9080/rmep/listadoElaboracionFMVI -H 'Content-Type: application/json' -d '{\"idFarmacia\":\"290999\",\"fecha\":\"12/02/2025\",\"fechaSolicitud\":\"12/02/2025\",\"estado\":\"2\",\"elaboradora\":\"0\",\"versionSoftware\":{\"swGestion\":\"Sw.Gestion v1.0\",\"swCof\":\"Sw.Colegio v2.0\"}}')",
+      "Bash(curl.exe -s -w '\\\\nHTTP %{http_code}\\\\n' -X POST http://localhost:9080/recetaPapel/validarReceta/farmacia/290999 -H 'Content-Type: application/json' -d '{\"CVE\":\"a2M/+f/XEiZwOQ6ycPxZTxCHD5w=\"}')",
+      "Bash(curl.exe -s -w \"\\\\nHTTP %{http_code}\\\\n\" \"http://localhost:9080/stockfarma/farmacia/ping/idFarmacia/290999?swGestion=TestSW1.0\")",
+      "Bash(curl.exe -s -w \"\\\\nHTTP %{http_code}\\\\n\" \"http://localhost:9080/preno/farmacia/ping/idFarmacia/290999?swGestion=TestSW1.0&swCof=cofcormal\")",
+      "Bash(mkdir -p \"tests/ApisixIntegrationTests\")",
+      "Bash(dotnet new *)",
+      "Bash(dotnet add *)",
+      "Bash(rm /c/Users/jlruiz/source/repos/GitHub/apisix-local/tests/ApisixIntegrationTests/UnitTest1.cs)",
+      "Bash(dotnet build *)",
+      "Bash(dotnet test *)",
+      "Bash(sed -i 's/KafkaHelper\\\\.CountMatching\\(/await KafkaHelper.CountMatchingAsync\\(/g' Tests/ComponentResilienceTests.cs Tests/FullPipelineTraceabilityTests.cs)",
+      "Bash(sed -i 's/KafkaHelper\\\\.ListTopics\\(TimeSpan\\\\.FromSeconds\\(10\\)\\)/await KafkaHelper.ListTopicsAsync\\(\\)/' Tests/PreflightTests.cs)",
+      "Bash(dotnet remove *)",
+      "Bash(curl.exe -s -o /dev/null -w \"HTTP %{http_code}\\\\n\" -m 10 \"http://localhost:9080/verify/3.0/pingsingle\" -H \"User-Agent: curl-check/1.0\")",
+      "Bash(curl.exe -s -o /dev/null -w \"HTTP %{http_code} time=%{time_total}\\\\n\" -m 10 -k \"https://94.143.136.151:443/\")"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\jlruiz\\source\\repos\\GitHub\\apisix-local\\tests\\ApisixIntegrationTests"
+    ]
+  }
+}

@@ -1,3 +1,7 @@
 # Variables de entorno con secretos (token de git, credenciales del colegio...).
 # Usar .env.example como plantilla y mantener el .env real fuera del repositorio.
 .env
+
+# Artefactos de compilacion de los proyectos .NET (tests/ApisixIntegrationTests).
+bin/
+obj/
