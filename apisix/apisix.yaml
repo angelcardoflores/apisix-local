@@ -56,6 +56,16 @@ plugin_metadata:
   - id: extract-soe
     param_names: ["concof_pharmacy", "soe", "idFarmacia", "pharmacy", "pharmacyId", "farmacia", "pharmacyCode", "client_id"]
 
+# Regla global: TODAS las peticiones reciben un X-Request-Id único (UUID). Queda en el log
+# (request.headers) y es la clave de deduplicación para los consumidores de Kafka: el
+# pipeline es at-least-once, y el dedup definitivo se hace aguas abajo por este id.
+global_rules:
+  - id: request-id-global
+    plugins:
+      request-id:
+        header_name: X-Request-Id
+        include_in_response: true
+
 services:
 
   # NFV: extracción de SOE + validación de condiciones + log a fichero nfv.log
