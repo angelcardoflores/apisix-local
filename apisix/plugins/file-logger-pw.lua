@@ -29,6 +29,9 @@ local expr         =   require("resty.expr.v1")
 local ngx          =   ngx
 local io_open      =   io.open
 local is_apisix_or, process = pcall(require, "resty.apisix.process")
+-- Enmascarado de datos sensibles: logica pura extraida a un modulo testeable con `resty`
+-- (ver spec/redact_spec.lua).
+local redact      =   require("apisix.plugins.lib.redact")
 
 
 local plugin_name = "file-logger-pw"
@@ -253,71 +256,10 @@ local function maybe_decode_json(tbl, key)
 end
 
 
--- ---- Enmascarado de datos sensibles (tokens, credenciales) ----
--- Se aplica ANTES de escribir, así el secreto no toca ni el fichero ni Kafka.
-local REDACTED = "[REDACTED]"
-
--- Cabeceras a ocultar (en minúscula, como las guarda APISIX).
-local SENSITIVE_HEADERS = {
-    ["authorization"]       = true,
-    ["proxy-authorization"] = true,
-    ["cookie"]              = true,
-    ["set-cookie"]          = true,
-}
-
--- Campos a ocultar dentro de los bodies (en minúscula).
-local SENSITIVE_FIELDS = {
-    ["client_secret"] = true,
-    ["password"]      = true,
-    ["access_token"]  = true,
-    ["refresh_token"] = true,
-}
-
-local function redact_headers(headers)
-    if type(headers) ~= "table" then
-        return
-    end
-    for name in pairs(SENSITIVE_HEADERS) do
-        if headers[name] ~= nil then
-            headers[name] = REDACTED
-        end
-    end
-end
-
--- Oculta los campos sensibles de un objeto JSON (recursivo; cubre también arrays).
-local function redact_json(obj)
-    if type(obj) ~= "table" then
-        return
-    end
-    for k, v in pairs(obj) do
-        if type(k) == "string" and SENSITIVE_FIELDS[string.lower(k)] then
-            obj[k] = REDACTED
-        elseif type(v) == "table" then
-            redact_json(v)
-        end
-    end
-end
-
--- Oculta el valor de los campos sensibles en un body form-urlencoded (string).
-local function redact_form_string(s)
-    for field in pairs(SENSITIVE_FIELDS) do
-        local new = ngx.re.gsub(s, "(" .. field .. "=)[^&]*", "${1}" .. REDACTED, "ijo")
-        if new then
-            s = new
-        end
-    end
-    return s
-end
-
--- Aplica el enmascarado adecuado según el body sea objeto JSON o string (form).
-local function redact_body(tbl, key)
-    local b = tbl and tbl[key]
-    if type(b) == "table" then
-        redact_json(b)
-    elseif type(b) == "string" then
-        tbl[key] = redact_form_string(b)
-    end
-end
+-- El enmascarado de datos sensibles (cabeceras/credenciales) vive ahora en el modulo
+-- puro apisix.plugins.lib.redact (unit-tested con `resty`, ver spec/redact_spec.lua):
+-- redact.headers(tbl), redact.body(tbl, key). Se aplica ANTES de escribir, para que el
+-- secreto no toque ni el fichero ni Kafka.
 
 
 -- Lee el body de request respetando el tope y el caso en que nginx lo vuelca a un
@@ -380,12 +322,12 @@ function _M.log(conf, ctx)
 
         -- 2) Enmascarar datos sensibles (tokens, credenciales) antes de escribir.
         if type(entry.request) == "table" then
-            redact_headers(entry.request.headers)
-            redact_body(entry.request, "body")
+            redact.headers(entry.request.headers)
+            redact.body(entry.request, "body")
         end
         if type(entry.response) == "table" then
-            redact_headers(entry.response.headers)
-            redact_body(entry.response, "body")
+            redact.headers(entry.response.headers)
+            redact.body(entry.response, "body")
         end
     end
 

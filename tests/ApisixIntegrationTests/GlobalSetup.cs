@@ -21,24 +21,27 @@ public class GlobalSetup
     {
         DotEnv.Load(Path.Combine(TestConfig.RepoRoot, ".env"));
 
-        // Reinicia APISIX y Fluent Bit para que la bateria SIEMPRE pruebe el codigo/config
-        // ACTUALES. Sus plugins .lua y los .conf estan bind-mounted, pero ni APISIX (VM
-        // LuaJIT) ni Fluent Bit recargan esos ficheros en caliente: solo al arrancar. Sin
-        // esto, la suite podria correr contra codigo de plugin viejo cargado en un contenedor
-        // que no se reinicio tras un cambio -> falsos fallos dificiles de diagnosticar.
-        // (Si el stack no existe, estos 'restart' fallan sin efecto y lo detecta el chequeo
+        // La bateria debe probar SIEMPRE el codigo/config ACTUALES:
+        //  - Los PLUGINS van horneados en la imagen (apisix/Dockerfile), asi que hay que
+        //    RECONSTRUIR apisix ('up --build') para recoger cambios en los .lua.
+        //  - config.yaml/apisix.yaml y fluent-bit.conf van montados, pero no se recargan
+        //    en caliente: basta reiniciar (el recreate de apisix ya relee su config).
+        // --no-deps: recrea solo apisix (no toca logs-init/farmameterms/kafka).
+        // (Si el stack no existe, estos comandos fallan sin efecto y lo detecta el chequeo
         // de mas abajo con un mensaje claro.)
-        TestContext.Progress.WriteLine("[SETUP] Reiniciando APISIX y Fluent Bit para cargar el codigo/config actuales...");
-        await DockerCompose.RunAsync("restart apisix fluent-bit");
+        TestContext.Progress.WriteLine("[SETUP] Reconstruyendo APISIX (plugins horneados) y reiniciando Fluent Bit...");
+        await DockerCompose.RunAsync("up -d --build --no-deps apisix");
+        await DockerCompose.RunAsync("restart fluent-bit");
 
         var apisixReady = await Polling.WaitUntilAsync(
             async () => (await Http.GetAsync(TestConfig.BaseUrl + "/")).Reached,
             TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(1));
 
-        // log-rotator comparte el PID namespace de apisix (pid: service:apisix): al
-        // reiniciar apisix ese namespace se recrea, dejando a log-rotator sin el suyo. Hay
-        // que reiniciarlo DESPUES (y con apisix ya arriba) para que se re-enganche.
-        await DockerCompose.RunAsync("restart log-rotator");
+        // log-rotator comparte el PID namespace de apisix (pid: service:apisix): al RECREAR
+        // apisix, ese namespace pertenece a un contenedor nuevo. Un 'restart' no re-resuelve
+        // la referencia (sigue apuntando al apisix viejo, ya inexistente) -> hay que RECREAR
+        // log-rotator para que se enganche al apisix actual.
+        await DockerCompose.RunAsync("up -d --force-recreate --no-deps log-rotator");
 
         // Ahora si: verificar que todo el stack esta corriendo (tras los reinicios).
         var down = new List<string>();

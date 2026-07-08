@@ -19,17 +19,11 @@ services:
       - NFV_SCOPE=${NFV_SCOPE}
       - REP_SCOPE=${REP_SCOPE}
     volumes:
+      # config.yaml / apisix.yaml siguen montados (config editable: rutas, lista de plugins).
+      # Los PLUGINS ya NO se montan: van horneados en la imagen (ver apisix/Dockerfile),
+      # por lo que un cambio en un plugin exige reconstruir la imagen (docker compose build).
       - ./apisix/config.yaml:/usr/local/apisix/conf/config.yaml
       - ./apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml
-      - ./apisix/plugins/extract-soe.lua:/usr/local/apisix/apisix/plugins/extract-soe.lua
-      - ./apisix/plugins/lib/soe.lua:/usr/local/apisix/apisix/plugins/lib/soe.lua
-      - ./apisix/plugins/nfv-token-rewrite.lua:/usr/local/apisix/apisix/plugins/nfv-token-rewrite.lua
-      - ./apisix/plugins/validate-conditions.lua:/usr/local/apisix/apisix/plugins/validate-conditions.lua
-      - ./apisix/plugins/rep-token-rewrite.lua:/usr/local/apisix/apisix/plugins/rep-token-rewrite.lua
-      - ./apisix/plugins/token_rewrite_util.lua:/usr/local/apisix/apisix/plugins/token_rewrite_util.lua
-      - ./apisix/plugins/file-logger-pw.lua:/usr/local/apisix/apisix/plugins/file-logger-pw.lua
-      - ./apisix/plugins/check-authorization.lua:/usr/local/apisix/apisix/plugins/check-authorization.lua
-      - ./apisix/plugins/strip-json-fields.lua:/usr/local/apisix/apisix/plugins/strip-json-fields.lua
       # Logs de APISIX (incluidos nfv.log / rmep.log del file-logger), compartidos con Fluent Bit
       - apisix-logs:/usr/local/apisix/logs
     ports:
