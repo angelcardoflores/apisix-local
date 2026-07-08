@@ -22,6 +22,7 @@ services:
       - ./apisix/config.yaml:/usr/local/apisix/conf/config.yaml
       - ./apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml
       - ./apisix/plugins/extract-soe.lua:/usr/local/apisix/apisix/plugins/extract-soe.lua
+      - ./apisix/plugins/lib/soe.lua:/usr/local/apisix/apisix/plugins/lib/soe.lua
       - ./apisix/plugins/nfv-token-rewrite.lua:/usr/local/apisix/apisix/plugins/nfv-token-rewrite.lua
       - ./apisix/plugins/validate-conditions.lua:/usr/local/apisix/apisix/plugins/validate-conditions.lua
       - ./apisix/plugins/rep-token-rewrite.lua:/usr/local/apisix/apisix/plugins/rep-token-rewrite.lua
