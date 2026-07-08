@@ -21,6 +21,26 @@ public class GlobalSetup
     {
         DotEnv.Load(Path.Combine(TestConfig.RepoRoot, ".env"));
 
+        // Reinicia APISIX y Fluent Bit para que la bateria SIEMPRE pruebe el codigo/config
+        // ACTUALES. Sus plugins .lua y los .conf estan bind-mounted, pero ni APISIX (VM
+        // LuaJIT) ni Fluent Bit recargan esos ficheros en caliente: solo al arrancar. Sin
+        // esto, la suite podria correr contra codigo de plugin viejo cargado en un contenedor
+        // que no se reinicio tras un cambio -> falsos fallos dificiles de diagnosticar.
+        // (Si el stack no existe, estos 'restart' fallan sin efecto y lo detecta el chequeo
+        // de mas abajo con un mensaje claro.)
+        TestContext.Progress.WriteLine("[SETUP] Reiniciando APISIX y Fluent Bit para cargar el codigo/config actuales...");
+        await DockerCompose.RunAsync("restart apisix fluent-bit");
+
+        var apisixReady = await Polling.WaitUntilAsync(
+            async () => (await Http.GetAsync(TestConfig.BaseUrl + "/")).Reached,
+            TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(1));
+
+        // log-rotator comparte el PID namespace de apisix (pid: service:apisix): al
+        // reiniciar apisix ese namespace se recrea, dejando a log-rotator sin el suyo. Hay
+        // que reiniciarlo DESPUES (y con apisix ya arriba) para que se re-enganche.
+        await DockerCompose.RunAsync("restart log-rotator");
+
+        // Ahora si: verificar que todo el stack esta corriendo (tras los reinicios).
         var down = new List<string>();
         foreach (var service in RequiredServices)
         {
@@ -35,6 +55,11 @@ public class GlobalSetup
             Assert.Fail(
                 $"El stack no esta levantado (servicios caidos: {string.Join(", ", down)}). " +
                 "Ejecuta 'docker compose up -d' en la raiz del repo antes de correr esta bateria.");
+        }
+
+        if (!apisixReady)
+        {
+            Assert.Fail("APISIX no volvio a responder tras reiniciarlo en el arranque de la bateria.");
         }
 
         if (!TestConfig.HasPharmacyCreds)

@@ -3,6 +3,10 @@ local http = require("resty.http")
 
 local plugin_name = "validate-conditions"
 
+-- Nº máximo de intentos ante fallo de TRANSPORTE (no de status HTTP). >1 para poder
+-- DRENAR conexiones keepalive muertas del pool tras un reinicio de farmameterms.
+local MAX_ATTEMPTS = 3
+
 local schema = {
     type = "object",
     properties = {
@@ -55,16 +59,18 @@ end
 -- fresco y APISIX quede stateless. El keepalive es clave aquí: como se llama en cada
 -- request, reutilizar la conexión evita el handshake TCP cada vez.
 local function fetch_validation_status(conf, soe, service)
-    local res, err = request_validation(conf, soe, service)
-
-    if not res then
-        -- Un fallo de conexión aquí suele ser una conexión keepalive muerta (farmameterms
-        -- se reinició mientras estaba en el pool), no una caída real. Un connect() nuevo
-        -- abre una conexión fresca; si el servicio SÍ está caído, este intento fallará
-        -- igual y se sigue fallando cerrado, solo que con un timeout extra.
-        core.log.warn("validate-conditions: primer intento falló (", err or "desconocido",
-            "), reintentando con una conexión nueva")
+    -- Igual que en check-authorization: un fallo de transporte suele ser una conexión
+    -- keepalive MUERTA en el pool. Reintentamos en bucle para DRENAR las conexiones
+    -- muertas del worker (cada intento fallido descarta una). Si farmameterms está caído
+    -- de verdad, todos fallan y se sigue fallando cerrado.
+    local res, err
+    for attempt = 1, MAX_ATTEMPTS do
         res, err = request_validation(conf, soe, service)
+        if res then
+            break
+        end
+        core.log.warn("validate-conditions: intento ", attempt, "/", MAX_ATTEMPTS,
+            " falló (", err or "desconocido", ")")
     end
 
     if not res then

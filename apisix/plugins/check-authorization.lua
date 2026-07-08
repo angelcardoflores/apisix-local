@@ -3,6 +3,11 @@ local http = require("resty.http")
 
 local plugin_name = "check-authorization"
 
+-- Nº máximo de intentos ante fallo de TRANSPORTE (no de status HTTP). >1 para poder
+-- DRENAR conexiones keepalive muertas del pool tras un reinicio de farmameterms:
+-- un worker puede tener varias, y cada intento fallido descarta una.
+local MAX_ATTEMPTS = 3
+
 local schema = {
     type = "object",
     properties = {
@@ -57,15 +62,19 @@ function _M.rewrite(conf, ctx)
         })
     end
 
-    local res, err = request_authorization()
-    if not res then
-        -- Un fallo de conexión aquí suele ser una conexión keepalive muerta (farmameterms
-        -- se reinició mientras estaba en el pool), no una caída real. Un connect() nuevo
-        -- abre una conexión fresca; si el servicio SÍ está caído, este intento fallará
-        -- igual y se sigue fallando cerrado, solo que con un timeout extra.
-        core.log.warn("check-authorization: primer intento falló (", err or "desconocido",
-            "), reintentando con una conexión nueva")
+    -- Un fallo de transporte aquí suele ser una conexión keepalive MUERTA (farmameterms
+    -- se reinició mientras estaba en el pool), no una caída real. Cada intento fallido
+    -- descarta esa conexión; reintentamos en bucle para DRENAR el pool del worker (puede
+    -- tener varias muertas). Si el servicio SÍ está caído, todos fallan igual y se sigue
+    -- fallando cerrado (a costa de algo más de latencia).
+    local res, err
+    for attempt = 1, MAX_ATTEMPTS do
         res, err = request_authorization()
+        if res then
+            break
+        end
+        core.log.warn("check-authorization: intento ", attempt, "/", MAX_ATTEMPTS,
+            " falló (", err or "desconocido", ")")
     end
 
     -- Fail-closed: si no se puede contactar con el servicio de autorización, se bloquea.
