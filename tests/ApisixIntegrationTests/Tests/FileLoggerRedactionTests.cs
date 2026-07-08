@@ -20,8 +20,18 @@ public class FileLoggerRedactionTests
     {
         _nonce = $"redact-{TestConfig.RunId}";
         var result = await Http.PostFormAsync($"{TestConfig.BaseUrl}/verify/3.0/pingsingle?_test={_nonce}",
-            new Dictionary<string, string> { ["password"] = "miPasswordSecreto", ["client_secret"] = "miSecretoDeCliente", ["otro"] = $"visible-{TestConfig.RunId}" },
-            new Dictionary<string, string> { ["Authorization"] = $"Bearer super-secreto-{TestConfig.RunId}" });
+            new Dictionary<string, string>
+            {
+                ["password"] = "miPasswordSecreto",
+                ["client_secret"] = "miSecretoDeCliente",
+                ["refresh_token"] = "miRefreshSecreto",
+                ["otro"] = $"visible-{TestConfig.RunId}",
+            },
+            new Dictionary<string, string>
+            {
+                ["Authorization"] = $"Bearer super-secreto-{TestConfig.RunId}",
+                ["Cookie"] = $"session=galleta-{TestConfig.RunId}",
+            });
         Assert.That(result.Reached, Is.True, "la peticion de ping deberia llegar al backend real");
 
         await Task.Delay(2000);
@@ -60,8 +70,32 @@ public class FileLoggerRedactionTests
     }
 
     [Test]
+    public void CampoRefreshTokenDelBodyEnmascarado()
+    {
+        Assert.That(_logLine, Does.Contain("refresh_token=[REDACTED]"), _logLine);
+    }
+
+    [Test]
+    public void CabeceraCookieEnmascarada()
+    {
+        Assert.That(_logLine, Does.Contain("\"cookie\":\"[REDACTED]\""), _logLine);
+    }
+
+    [Test]
     public void CampoNoSensibleNoEnmascarado()
     {
         Assert.That(_logLine, Does.Contain($"otro=visible-{TestConfig.RunId}"), _logLine);
+    }
+
+    [Test]
+    public void NingunValorSecretoApareceEnClaro()
+    {
+        // La comprobacion mas importante: que NINGUN secreto se cuele sin enmascarar.
+        Assert.That(_logLine, Is.Not.Null);
+        Assert.That(_logLine, Does.Not.Contain("miPasswordSecreto"), "el password no deberia aparecer en claro");
+        Assert.That(_logLine, Does.Not.Contain("miSecretoDeCliente"), "el client_secret no deberia aparecer en claro");
+        Assert.That(_logLine, Does.Not.Contain("miRefreshSecreto"), "el refresh_token no deberia aparecer en claro");
+        Assert.That(_logLine, Does.Not.Contain($"galleta-{TestConfig.RunId}"), "la cookie no deberia aparecer en claro");
+        Assert.That(_logLine, Does.Not.Contain($"super-secreto-{TestConfig.RunId}"), "el token Authorization no deberia aparecer en claro");
     }
 }
