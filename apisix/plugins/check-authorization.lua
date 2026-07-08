@@ -40,20 +40,33 @@ function _M.rewrite(conf, ctx)
     local content_type = core.request.header(ctx, "Content-Type")
         or "application/x-www-form-urlencoded"
 
-    local httpc = http.new()
-    -- El timeout DEBE fijarse aquí: request_uri no admite opción 'timeout'.
-    httpc:set_timeout(conf.timeout)
+    local function request_authorization()
+        local httpc = http.new()
+        -- El timeout DEBE fijarse aquí: request_uri no admite opción 'timeout'.
+        httpc:set_timeout(conf.timeout)
 
-    local res, err = httpc:request_uri(conf.authorization_uri, {
-        method  = "POST",
-        body    = body,
-        headers = {
-            ["Content-Type"] = content_type,
-            ["Connection"]   = "keep-alive",
-        },
-        keepalive_timeout = 60000,
-        keepalive_pool    = 256,
-    })
+        return httpc:request_uri(conf.authorization_uri, {
+            method  = "POST",
+            body    = body,
+            headers = {
+                ["Content-Type"] = content_type,
+                ["Connection"]   = "keep-alive",
+            },
+            keepalive_timeout = 60000,
+            keepalive_pool    = 256,
+        })
+    end
+
+    local res, err = request_authorization()
+    if not res then
+        -- Un fallo de conexión aquí suele ser una conexión keepalive muerta (farmameterms
+        -- se reinició mientras estaba en el pool), no una caída real. Un connect() nuevo
+        -- abre una conexión fresca; si el servicio SÍ está caído, este intento fallará
+        -- igual y se sigue fallando cerrado, solo que con un timeout extra.
+        core.log.warn("check-authorization: primer intento falló (", err or "desconocido",
+            "), reintentando con una conexión nueva")
+        res, err = request_authorization()
+    end
 
     -- Fail-closed: si no se puede contactar con el servicio de autorización, se bloquea.
     if not res then

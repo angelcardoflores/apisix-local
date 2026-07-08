@@ -30,18 +30,15 @@ function _M.check_schema(conf)
     return core.schema.check(schema, conf)
 end
 
--- Pregunta a farmameterms si la farmacia (SOE) tiene aceptadas las condiciones del
--- servicio. SIN caché: se consulta en cada petición, para que el estado sea siempre
--- fresco y APISIX quede stateless. El keepalive es clave aquí: como se llama en cada
--- request, reutilizar la conexión evita el handshake TCP cada vez.
-local function fetch_validation_status(conf, soe, service)
+-- Una sola llamada HTTP a farmameterms, con el keepalive de siempre.
+local function request_validation(conf, soe, service)
     local httpc = http.new()
 
     -- El timeout DEBE fijarse aquí: request_uri NO admite una opción 'timeout'.
     -- set_timeout fija connect/send/read al mismo valor (en milisegundos).
     httpc:set_timeout(conf.timeout)
 
-    local res, err = httpc:request_uri(conf.validation_uri, {
+    return httpc:request_uri(conf.validation_uri, {
         method  = "GET",
         headers = {
             ["X-SOE"]      = soe,
@@ -51,6 +48,24 @@ local function fetch_validation_status(conf, soe, service)
         keepalive_timeout = 60000, -- Mantener conexión abierta por 60s
         keepalive_pool    = 256    -- Pool de hasta 256 conexiones compartidas
     })
+end
+
+-- Pregunta a farmameterms si la farmacia (SOE) tiene aceptadas las condiciones del
+-- servicio. SIN caché: se consulta en cada petición, para que el estado sea siempre
+-- fresco y APISIX quede stateless. El keepalive es clave aquí: como se llama en cada
+-- request, reutilizar la conexión evita el handshake TCP cada vez.
+local function fetch_validation_status(conf, soe, service)
+    local res, err = request_validation(conf, soe, service)
+
+    if not res then
+        -- Un fallo de conexión aquí suele ser una conexión keepalive muerta (farmameterms
+        -- se reinició mientras estaba en el pool), no una caída real. Un connect() nuevo
+        -- abre una conexión fresca; si el servicio SÍ está caído, este intento fallará
+        -- igual y se sigue fallando cerrado, solo que con un timeout extra.
+        core.log.warn("validate-conditions: primer intento falló (", err or "desconocido",
+            "), reintentando con una conexión nueva")
+        res, err = request_validation(conf, soe, service)
+    end
 
     if not res then
         return { status = 500, message = "Error llamando al servicio de validación: " .. (err or "desconocido") }

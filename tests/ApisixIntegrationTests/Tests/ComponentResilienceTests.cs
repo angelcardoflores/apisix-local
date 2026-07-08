@@ -41,6 +41,33 @@ public class ComponentResilienceTests
                     new Dictionary<string, string> { ["client_id"] = "foo", ["client_secret"] = "bar" })).Status == 401,
                 RestartTimeout, PollInterval);
             Assert.That(recovered, Is.True, "farmameterms deberia volver a responder tras reiniciarlo");
+
+            // Lo anterior confirma que farmameterms responde en DIRECTO, pero
+            // check-authorization.lua/validate-conditions.lua mantienen su propio pool de
+            // conexiones keepalive (60s) hacia el farmameterms VIEJO. La primera peticion
+            // que reutilice una de esas conexiones muertas fallaria con 500 "connection
+            // refused" pese a que farmameterms ya esta arriba -- contaminando al siguiente
+            // test que use estos plugins (real y reproducido: ExtractSoeTests fallando con
+            // ese mismo 500 al correr justo despues de este test). Se fuerza a AMBOS
+            // plugins a purgar su conexion muerta y abrir una nueva, A TRAVES de APISIX
+            // (no en directo), antes de dar el test por terminado.
+            var checkAuthPoolOk = await Polling.WaitUntilAsync(
+                async () => (await Http.PostFormAsync($"{TestConfig.BaseUrl}/verify/3.0/oauth",
+                    new Dictionary<string, string> { ["client_id"] = "fake", ["client_secret"] = "fake", ["concof_pharmacy"] = TestConfig.TestSoe })).Status != 500,
+                TimeSpan.FromSeconds(15), PollInterval);
+            Assert.That(checkAuthPoolOk, Is.True, "el pool de conexiones de check-authorization hacia farmameterms deberia recuperarse tras el reinicio");
+
+            // Aqui NO se puede usar "Status != 500" a secas: el 500 que devuelve esta ruta
+            // de negocio puede venir legitimamente del backend REAL de NodoFarma (fuera de
+            // nuestro control) por motivos ajenos a la conexion con farmameterms. Se
+            // comprueba en su lugar el mensaje EXACTO que emite validate-conditions.lua
+            // cuando 'request_uri' falla -- esa es la firma especifica de la conexion muerta.
+            var validateConditionsPoolOk = await Polling.WaitUntilAsync(
+                async () => !(await Http.GetAsync($"{TestConfig.BaseUrl}/stockfarma/algo?idFarmacia={TestConfig.TestSoe}"))
+                    .Body.Contains("Error llamando al servicio de validación"),
+                TimeSpan.FromSeconds(15), PollInterval);
+            Assert.That(validateConditionsPoolOk, Is.True,
+                "el pool de conexiones de validate-conditions hacia farmameterms deberia recuperarse tras el reinicio (no deberia seguir devolviendo 'Error llamando al servicio de validacion')");
         }
     }
 
