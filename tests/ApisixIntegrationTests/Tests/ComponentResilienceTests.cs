@@ -111,6 +111,41 @@ public class ComponentResilienceTests
         }
     }
 
+    /// <summary>
+    /// Regresion dirigida para 'Read_from_Head On' (fluent-bit.conf): antes de activarlo,
+    /// un fichero que Fluent Bit no conocia todavia (inodo nuevo -- worker recien creado,
+    /// o recreado tras una rotacion con 'nocreate') se leia desde el FINAL al arrancar en
+    /// frio, perdiendo cualquier contenido ya escrito. Aqui se reproduce ese escenario de
+    /// forma directa y determinista (sin depender de que una rotacion coincida por azar
+    /// con una caida, como en el test de doble caida): fichero nunca visto + contenido
+    /// escrito ANTES de que Fluent Bit arranque + reinicio en frio.
+    /// </summary>
+    [Test]
+    public async Task FluentBitCaido_FicheroNuncaVistoConContenidoPrevio_SeLeeDesdeElPrincipioAlReiniciar()
+    {
+        // Id de worker que APISIX jamas usara: garantiza que sea un inodo desconocido
+        // para Fluent Bit, sin tocar los ficheros de los workers reales.
+        const string path = "/usr/local/apisix/logs/nfv-950.log";
+        var nonce = $"cold-restart-readhead-{TestConfig.RunId}";
+
+        await DockerCompose.StopServiceAsync("fluent-bit");
+        try
+        {
+            await DockerCompose.ExecAsync("apisix", $"echo {nonce} > {path}");
+
+            await DockerCompose.StartServiceAsync("fluent-bit");
+
+            var delivered = await KafkaHelper.CountMatchingAsync("logs-nfv", nonce, TimeSpan.FromSeconds(20));
+            Assert.That(delivered, Is.EqualTo(1),
+                "un fichero nunca visto por Fluent Bit, con contenido ya escrito antes de que arrancara, deberia leerse desde el principio (Read_from_Head On) y no perderse");
+        }
+        finally
+        {
+            await DockerCompose.StartServiceAsync("fluent-bit");
+            await DockerCompose.ExecAsync("apisix", $"rm -f {path}");
+        }
+    }
+
     [Test]
     public async Task LogRotatorCaido_NoBloqueaElTrafico()
     {

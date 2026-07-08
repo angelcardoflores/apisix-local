@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ApisixIntegrationTests.Infrastructure;
 
 namespace ApisixIntegrationTests.Tests;
@@ -89,5 +90,48 @@ public class FullPipelineTraceabilityTests
         // Paso 5: Fluent Bit ha leido esa linea y la ha publicado en el topic Kafka logs-rmep.
         var foundInKafka = await KafkaHelper.CountMatchingAsync("logs-rmep", nonce, KafkaWaitTimeout);
         Assert.That(foundInKafka, Is.EqualTo(1), "Paso 5 (Fluent Bit -> Kafka): la linea deberia llegar exactamente una vez al topic logs-rmep");
+    }
+
+    /// <summary>
+    /// El pipeline es at-least-once (ver ComponentResilienceTests): la red de seguridad
+    /// contra duplicados aguas abajo es que cada peticion lleve una clave unica hasta
+    /// Kafka. Esto lo aporta la regla global 'request-id' (apisix.yaml) -- este test
+    /// comprueba que esa clave realmente llega distinta por peticion y propaga intacta
+    /// hasta el mensaje en Kafka, no solo que el header exista en la respuesta.
+    /// </summary>
+    [Test]
+    public async Task CadaPeticion_TieneXRequestIdUnicoQuePropagaHastaKafka()
+    {
+        var nonceA = $"trace-reqid-a-{TestConfig.RunId}";
+        var nonceB = $"trace-reqid-b-{TestConfig.RunId}";
+
+        await Http.GetAsync($"{TestConfig.BaseUrl}/verify/3.0/pingsingle?_test={nonceA}");
+        await Http.GetAsync($"{TestConfig.BaseUrl}/verify/3.0/pingsingle?_test={nonceB}");
+
+        await Task.Delay(2000);
+        var logLineA = await ApisixLog.FindLineAsync("nfv-*.log*", nonceA);
+        var logLineB = await ApisixLog.FindLineAsync("nfv-*.log*", nonceB);
+        Assert.That(logLineA, Is.Not.Null, "la peticion A deberia quedar escrita en el log");
+        Assert.That(logLineB, Is.Not.Null, "la peticion B deberia quedar escrita en el log");
+
+        var requestIdA = ExtractRequestId(logLineA!);
+        var requestIdB = ExtractRequestId(logLineB!);
+        Assert.That(requestIdA, Is.Not.Null.And.Not.Empty,
+            "el log deberia incluir x-request-id (global_rules -> plugin request-id en apisix.yaml)");
+        Assert.That(requestIdB, Is.Not.Null.And.Not.Empty,
+            "el log deberia incluir x-request-id (global_rules -> plugin request-id en apisix.yaml)");
+        Assert.That(requestIdA, Is.Not.EqualTo(requestIdB),
+            "cada peticion deberia recibir un x-request-id distinto: es la clave de deduplicacion aguas abajo");
+
+        // La propia clave de deduplicacion (no el nonce) deberia bastar para encontrar la
+        // linea en Kafka: es justo lo que usaria un consumidor real para deduplicar.
+        var foundInKafka = await KafkaHelper.CountMatchingAsync("logs-nfv", requestIdA!, KafkaWaitTimeout);
+        Assert.That(foundInKafka, Is.EqualTo(1), "el x-request-id deberia propagar intacto hasta el mensaje en Kafka");
+    }
+
+    private static string? ExtractRequestId(string logLine)
+    {
+        var match = Regex.Match(logLine, "\"x-request-id\":\"([0-9a-fA-F-]{36})\"");
+        return match.Success ? match.Groups[1].Value : null;
     }
 }
