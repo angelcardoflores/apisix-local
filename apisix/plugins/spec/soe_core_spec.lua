@@ -76,3 +76,60 @@ describe("soe_core.find_by_names", function()
         assert.is_nil(found)
     end)
 end)
+
+describe("soe_core.scan_by_names", function()
+    it("devuelve nil si el texto es nil", function()
+        assert.is_nil(soe_core.scan_by_names(nil, { "soe" }))
+    end)
+
+    it("encuentra el SOE en sintaxis JSON (nombre entre comillas, separador ':')", function()
+        local found = soe_core.scan_by_names('{"soe":"290123"}', { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("encuentra el SOE en sintaxis form-urlencoded (separador '=')", function()
+        local found = soe_core.scan_by_names("soe=290123&otro=x", { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("la busqueda del nombre es insensible a mayusculas/minusculas", function()
+        local found = soe_core.scan_by_names('{"SOE":"290123"}', { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("NO confunde un valor con formato SOE bajo un nombre NO reconocido (evita falso positivo)", function()
+        -- '290531' casa el patron andaluz (podria ser una fecha de caducidad AAMMDD),
+        -- pero va bajo 'expDate', que no es un nombre de SOE reconocido.
+        local found = soe_core.scan_by_names('{"expDate":"290531"}', { "soe", "idFarmacia" })
+        assert.is_nil(found)
+    end)
+
+    it("coge el SOE reconocido aunque tambien haya un valor-fecha bajo un nombre no reconocido", function()
+        local found = soe_core.scan_by_names('{"expDate":"290531","soe":"290123"}', { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("respeta el ORDEN de los nombres", function()
+        local found = soe_core.scan_by_names('{"idFarmacia":"410123","soe":"290123"}', { "soe", "idFarmacia" })
+        assert.are.equal("290123", found)
+    end)
+end)
+
+describe("soe_core.extract_from_uri", function()
+    it("encuentra el SOE cuando aparece solo en la URI", function()
+        assert.are.equal("290123", soe_core.extract_from_uri("/stockfarma/290123/algo"))
+    end)
+
+    it("devuelve nil si no hay ningun SOE en la URI", function()
+        assert.is_nil(soe_core.extract_from_uri("/stockfarma/algo"))
+    end)
+
+    it("NO extrae un SOE incrustado en un numero mayor (evita falso positivo)", function()
+        -- 2024290123 contiene 290123, pero incrustado -- no debe extraerse.
+        assert.is_nil(soe_core.extract_from_uri("/stockfarma/2024290123/algo"))
+    end)
+
+    it("devuelve nil si la URI es nil", function()
+        assert.is_nil(soe_core.extract_from_uri(nil))
+    end)
+end)
