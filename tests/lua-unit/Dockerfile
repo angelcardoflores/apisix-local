@@ -3,7 +3,7 @@
 # levantar nginx/APISIX completo ni mockear ngx.re. Se ejecuta con 'resty' (el propio
 # runtime LuaJIT/OpenResty en modo standalone), que da acceso a ngx.re y ngx.log fuera
 # de una peticion HTTP real. Lo que SI necesita una peticion real (ngx.req.*, ngx.var.*)
-# queda deliberadamente fuera de estos specs -- ver apisix/plugins/lib/soe_core.lua.
+# queda deliberadamente fuera de estos specs -- ver apisix/plugins/lib/*_core.lua.
 FROM openresty/openresty:alpine
 
 RUN apk add --no-cache lua5.1-busted luarocks5.1 perl \
