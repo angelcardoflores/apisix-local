@@ -26,6 +26,7 @@ local log_util     =   require("apisix.utils.log-util")
 local core         =   require("apisix.core")
 local plugin       =   require("apisix.plugin")
 local expr         =   require("resty.expr.v1")
+local redact       =   require("apisix.plugins.lib.redact")
 local ngx          =   ngx
 local io_open      =   io.open
 local is_apisix_or, process = pcall(require, "resty.apisix.process")
@@ -112,16 +113,11 @@ end
 
 
 -- ÚNICA personalización respecto al file-logger oficial: inserta el id del worker
--- en el path para que cada worker escriba a su propio fichero.
+-- en el path para que cada worker escriba a su propio fichero (lógica pura delegada
+-- en redact.per_worker_path, ver apisix/plugins/lib/redact.lua).
 --   /usr/local/apisix/logs/nfv.log  ->  /usr/local/apisix/logs/nfv-<id>.log
 local function per_worker_path(path)
-    local worker_id = ngx.worker.id() or 0
-    local p, n = path:gsub("(%.[^./\\]*)$", "-" .. worker_id .. "%1")
-    if n == 0 then
-        -- el path no tenía extensión: añadimos el sufijo al final
-        p = path .. "-" .. worker_id
-    end
-    return p
+    return redact.per_worker_path(path, ngx.worker.id() or 0)
 end
 
 
@@ -237,87 +233,9 @@ local function write_file_data(conf, log_message)
 end
 
 
--- APISIX captura los bodies como STRING en crudo (con el whitespace/\r\n que mande
--- el upstream y con cada comilla escapada). Si el body es JSON válido, lo convertimos
--- a objeto anidado: así al serializar el log sale minificado y sin doble-escapado.
--- Si no es JSON (XML, texto, form...), se deja tal cual.
-local function maybe_decode_json(tbl, key)
-    local s = tbl and tbl[key]
-    if type(s) ~= "string" or #s == 0 then
-        return
-    end
-    local ok, decoded = pcall(core.json.decode, s)
-    if ok and decoded ~= nil then
-        tbl[key] = decoded
-    end
-end
-
-
 -- ---- Enmascarado de datos sensibles (tokens, credenciales) ----
 -- Se aplica ANTES de escribir, así el secreto no toca ni el fichero ni Kafka.
-local REDACTED = "[REDACTED]"
-
--- Cabeceras a ocultar (en minúscula, como las guarda APISIX).
-local SENSITIVE_HEADERS = {
-    ["authorization"]       = true,
-    ["proxy-authorization"] = true,
-    ["cookie"]              = true,
-    ["set-cookie"]          = true,
-}
-
--- Campos a ocultar dentro de los bodies (en minúscula).
-local SENSITIVE_FIELDS = {
-    ["client_secret"] = true,
-    ["password"]      = true,
-    ["access_token"]  = true,
-    ["refresh_token"] = true,
-}
-
-local function redact_headers(headers)
-    if type(headers) ~= "table" then
-        return
-    end
-    for name in pairs(SENSITIVE_HEADERS) do
-        if headers[name] ~= nil then
-            headers[name] = REDACTED
-        end
-    end
-end
-
--- Oculta los campos sensibles de un objeto JSON (recursivo; cubre también arrays).
-local function redact_json(obj)
-    if type(obj) ~= "table" then
-        return
-    end
-    for k, v in pairs(obj) do
-        if type(k) == "string" and SENSITIVE_FIELDS[string.lower(k)] then
-            obj[k] = REDACTED
-        elseif type(v) == "table" then
-            redact_json(v)
-        end
-    end
-end
-
--- Oculta el valor de los campos sensibles en un body form-urlencoded (string).
-local function redact_form_string(s)
-    for field in pairs(SENSITIVE_FIELDS) do
-        local new = ngx.re.gsub(s, "(" .. field .. "=)[^&]*", "${1}" .. REDACTED, "ijo")
-        if new then
-            s = new
-        end
-    end
-    return s
-end
-
--- Aplica el enmascarado adecuado según el body sea objeto JSON o string (form).
-local function redact_body(tbl, key)
-    local b = tbl and tbl[key]
-    if type(b) == "table" then
-        redact_json(b)
-    elseif type(b) == "string" then
-        tbl[key] = redact_form_string(b)
-    end
-end
+-- Lógica delegada por completo en el núcleo puro (ver apisix/plugins/lib/redact.lua).
 
 
 -- Lee el body de request respetando el tope y el caso en que nginx lo vuelca a un
@@ -375,17 +293,17 @@ function _M.log(conf, ctx)
         end
 
         -- 1) Compactar bodies JSON (string -> objeto anidado): fuera whitespace y doble-escapado.
-        maybe_decode_json(entry.request, "body")
-        maybe_decode_json(entry.response, "body")
+        redact.maybe_decode_json(entry.request, "body")
+        redact.maybe_decode_json(entry.response, "body")
 
         -- 2) Enmascarar datos sensibles (tokens, credenciales) antes de escribir.
         if type(entry.request) == "table" then
-            redact_headers(entry.request.headers)
-            redact_body(entry.request, "body")
+            redact.redact_headers(entry.request.headers)
+            redact.redact_body(entry.request, "body")
         end
         if type(entry.response) == "table" then
-            redact_headers(entry.response.headers)
-            redact_body(entry.response, "body")
+            redact.redact_headers(entry.response.headers)
+            redact.redact_body(entry.response, "body")
         end
     end
 

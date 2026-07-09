@@ -27,6 +27,7 @@ services:
       - ./apisix/plugins/rep-token-rewrite.lua:/usr/local/apisix/apisix/plugins/rep-token-rewrite.lua
       - ./apisix/plugins/token_rewrite_util.lua:/usr/local/apisix/apisix/plugins/token_rewrite_util.lua
       - ./apisix/plugins/file-logger-pw.lua:/usr/local/apisix/apisix/plugins/file-logger-pw.lua
+      - ./apisix/plugins/lib/redact.lua:/usr/local/apisix/apisix/plugins/lib/redact.lua
       - ./apisix/plugins/check-authorization.lua:/usr/local/apisix/apisix/plugins/check-authorization.lua
       - ./apisix/plugins/strip-json-fields.lua:/usr/local/apisix/apisix/plugins/strip-json-fields.lua
       # Logs de APISIX (incluidos nfv.log / rmep.log del file-logger), compartidos con Fluent Bit
