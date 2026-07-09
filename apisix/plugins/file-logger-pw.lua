@@ -241,7 +241,8 @@ end
 -- Lee el body de request respetando el tope y el caso en que nginx lo vuelca a un
 -- fichero temporal (bodies mayores que client_body_buffer_size, ~16 KiB por defecto).
 -- Igual que hace el propio file-logger al loguear, pero aquí para capturar la copia
--- en la fase 'access', antes de que 'before_proxy' pueda modificar el body.
+-- en la fase 'access', antes de que 'before_proxy' pueda modificar el body. El recorte
+-- al tope es lógica pura delegada en redact.truncate_body.
 local function capture_req_body(max_bytes)
     local body = ngx.req.get_body_data()
     if not body then
@@ -254,10 +255,7 @@ local function capture_req_body(max_bytes)
             end
         end
     end
-    if body and max_bytes and #body > max_bytes then
-        body = string.sub(body, 1, max_bytes)
-    end
-    return body
+    return redact.truncate_body(body, max_bytes)
 end
 
 
