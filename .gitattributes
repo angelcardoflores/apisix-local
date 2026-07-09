@@ -3,3 +3,7 @@
 # reintroduce CRLF en el próximo checkout/commit y la rotación vuelve a romperse
 # en silencio (falla en cada ciclo de log-rotator sin tumbar el contenedor).
 logrotate/*.conf text eol=lf
+
+# Scripts de shell ejecutados DENTRO de contenedores Linux: CRLF rompe el shebang
+# ("bad interpreter: ...bash^M") -- mismo problema de fondo que el de logrotate.
+*.sh text eol=lf
