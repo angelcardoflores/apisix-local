@@ -1,0 +1,165 @@
+-- Specs TDD para apisix/plugins/lib/redact.lua (nucleo PURO del enmascarado de
+-- file-logger-pw.lua: sin ngx.req.*/ngx.var.*, solo ngx.re -- testeable con 'resty'
+-- fuera de una peticion real, ver tests/lua-unit/).
+local redact = require("apisix.plugins.lib.redact")
+
+describe("redact.redact_headers", function()
+    it("no hace nada si headers no es una tabla", function()
+        assert.has_no.errors(function() redact.redact_headers(nil) end)
+    end)
+
+    it("enmascara Authorization", function()
+        local headers = { authorization = "Bearer secreto" }
+        redact.redact_headers(headers)
+        assert.are.equal("[REDACTED]", headers.authorization)
+    end)
+
+    it("enmascara Proxy-Authorization, Cookie y Set-Cookie", function()
+        local headers = {
+            ["proxy-authorization"] = "x",
+            ["cookie"] = "y",
+            ["set-cookie"] = "z",
+        }
+        redact.redact_headers(headers)
+        assert.are.equal("[REDACTED]", headers["proxy-authorization"])
+        assert.are.equal("[REDACTED]", headers["cookie"])
+        assert.are.equal("[REDACTED]", headers["set-cookie"])
+    end)
+
+    it("no toca cabeceras no sensibles", function()
+        local headers = { ["content-type"] = "application/json" }
+        redact.redact_headers(headers)
+        assert.are.equal("application/json", headers["content-type"])
+    end)
+
+    it("no añade la cabecera si no estaba presente", function()
+        local headers = { ["content-type"] = "application/json" }
+        redact.redact_headers(headers)
+        assert.is_nil(headers.authorization)
+    end)
+end)
+
+describe("redact.redact_json", function()
+    it("no hace nada si el valor no es una tabla", function()
+        assert.has_no.errors(function() redact.redact_json("no-es-tabla") end)
+    end)
+
+    it("enmascara un campo sensible de nivel superior", function()
+        local obj = { client_secret = "shhh", otro = "visible" }
+        redact.redact_json(obj)
+        assert.are.equal("[REDACTED]", obj.client_secret)
+        assert.are.equal("visible", obj.otro)
+    end)
+
+    it("enmascara password, access_token y refresh_token", function()
+        local obj = { password = "a", access_token = "b", refresh_token = "c" }
+        redact.redact_json(obj)
+        assert.are.equal("[REDACTED]", obj.password)
+        assert.are.equal("[REDACTED]", obj.access_token)
+        assert.are.equal("[REDACTED]", obj.refresh_token)
+    end)
+
+    it("la deteccion del nombre de campo es insensible a mayusculas/minusculas", function()
+        local obj = { Client_Secret = "shhh" }
+        redact.redact_json(obj)
+        assert.are.equal("[REDACTED]", obj.Client_Secret)
+    end)
+
+    it("desciende en objetos anidados", function()
+        local obj = { datos = { credenciales = { password = "shhh" } } }
+        redact.redact_json(obj)
+        assert.are.equal("[REDACTED]", obj.datos.credenciales.password)
+    end)
+
+    it("desciende en arrays (tablas indexadas numericamente)", function()
+        local obj = { items = { { access_token = "shhh" }, { otro = "x" } } }
+        redact.redact_json(obj)
+        assert.are.equal("[REDACTED]", obj.items[1].access_token)
+        assert.are.equal("x", obj.items[2].otro)
+    end)
+end)
+
+describe("redact.redact_form_string", function()
+    it("enmascara el valor de un campo sensible sin tocar el resto", function()
+        local out = redact.redact_form_string("client_secret=shhh&otro=visible")
+        assert.are.equal("client_secret=[REDACTED]&otro=visible", out)
+    end)
+
+    it("es insensible a mayusculas/minusculas en el nombre del campo", function()
+        local out = redact.redact_form_string("Password=shhh")
+        assert.are.equal("Password=[REDACTED]", out)
+    end)
+
+    it("funciona cuando el campo sensible es el ultimo (sin '&' final)", function()
+        local out = redact.redact_form_string("otro=visible&access_token=shhh")
+        assert.are.equal("otro=visible&access_token=[REDACTED]", out)
+    end)
+
+    it("deja intacta una cadena sin campos sensibles", function()
+        local out = redact.redact_form_string("a=1&b=2")
+        assert.are.equal("a=1&b=2", out)
+    end)
+end)
+
+describe("redact.redact_body", function()
+    it("enmascara recursivamente si el body es una tabla (JSON ya decodificado)", function()
+        local tbl = { body = { password = "shhh" } }
+        redact.redact_body(tbl, "body")
+        assert.are.equal("[REDACTED]", tbl.body.password)
+    end)
+
+    it("enmascara con regex si el body es un string (form-urlencoded)", function()
+        local tbl = { body = "password=shhh&x=1" }
+        redact.redact_body(tbl, "body")
+        assert.are.equal("password=[REDACTED]&x=1", tbl.body)
+    end)
+
+    it("no hace nada si la clave no existe", function()
+        local tbl = {}
+        assert.has_no.errors(function() redact.redact_body(tbl, "body") end)
+    end)
+end)
+
+describe("redact.maybe_decode_json", function()
+    it("decodifica un string JSON valido en su clave", function()
+        local tbl = { body = '{"a":1}' }
+        redact.maybe_decode_json(tbl, "body")
+        assert.are.equal(1, tbl.body.a)
+    end)
+
+    it("deja el valor tal cual si no es JSON valido", function()
+        local tbl = { body = "no es json" }
+        redact.maybe_decode_json(tbl, "body")
+        assert.are.equal("no es json", tbl.body)
+    end)
+
+    it("no hace nada si el valor no es un string", function()
+        local tbl = { body = 123 }
+        assert.has_no.errors(function() redact.maybe_decode_json(tbl, "body") end)
+        assert.are.equal(123, tbl.body)
+    end)
+
+    it("no hace nada si el string esta vacio", function()
+        local tbl = { body = "" }
+        redact.maybe_decode_json(tbl, "body")
+        assert.are.equal("", tbl.body)
+    end)
+end)
+
+describe("redact.per_worker_path", function()
+    it("inserta el id de worker antes de la extension", function()
+        assert.are.equal("/logs/nfv-0.log", redact.per_worker_path("/logs/nfv.log", 0))
+    end)
+
+    it("funciona con ids de worker distintos de 0", function()
+        assert.are.equal("/logs/nfv-3.log", redact.per_worker_path("/logs/nfv.log", 3))
+    end)
+
+    it("añade el sufijo al final si el path no tiene extension", function()
+        assert.are.equal("/logs/nfv-0", redact.per_worker_path("/logs/nfv", 0))
+    end)
+
+    it("solo afecta a la ULTIMA extension (respeta nombres con varios puntos)", function()
+        assert.are.equal("/logs/nfv.access-0.log", redact.per_worker_path("/logs/nfv.access.log", 0))
+    end)
+end)
