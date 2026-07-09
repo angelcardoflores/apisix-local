@@ -14,9 +14,13 @@ local _M = {}
 local SOE_CORE = "(?:04|11|14|18|21|23|29|41)0\\d{3}"
 -- Validacion EXACTA de un valor (anclado de inicio a fin)
 local SOE_EXACT = "^" .. SOE_CORE .. "$"
+-- Escaneo dentro de un texto: exige que el SOE NO este incrustado en un numero mayor
+-- (p.ej. evita sacar 140123 de 2024140123). El SOE queda en el grupo 1.
+local SOE_SCAN = "(?<!\\d)(" .. SOE_CORE .. ")(?!\\d)"
 
 _M.SOE_CORE = SOE_CORE
 _M.SOE_EXACT = SOE_EXACT
+_M.SOE_SCAN = SOE_SCAN
 
 function _M.is_valid_soe(value)
     if value == nil then
@@ -59,6 +63,37 @@ function _M.find_by_names(tbl, names)
         end
     end
 
+    return nil
+end
+
+-- Busca en texto crudo un valor-SOE que vaya JUNTO a un nombre conocido (p.ej.
+-- "idFarmacia":"290123" o idFarmacia=290123, a cualquier profundidad), para NO
+-- confundir otros valores de 6 digitos (fechas de caducidad, ids...) con el SOE.
+function _M.scan_by_names(text, names)
+    if not text then
+        return nil
+    end
+    for _, name in ipairs(names) do
+        -- <nombre> ["]? [:=] ["]? <valor-SOE>   (cubre JSON y form)
+        local pattern = "(?<![A-Za-z0-9_])" .. name
+            .. "\"?\\s*[:=]\\s*\"?(" .. SOE_CORE .. ")(?!\\d)"
+        local m = ngx.re.match(text, pattern, "ijo")
+        if m then
+            return m[1]
+        end
+    end
+    return nil
+end
+
+-- Fuente "path": el SOE en la URI (anclado para no capturar digitos incrustados).
+function _M.extract_from_uri(uri)
+    if not uri then
+        return nil
+    end
+    local m = ngx.re.match(uri, SOE_SCAN, "jo")
+    if m then
+        return m[1]
+    end
     return nil
 end
 
