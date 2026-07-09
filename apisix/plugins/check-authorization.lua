@@ -1,5 +1,6 @@
 local core = require("apisix.core")
 local http = require("resty.http")
+local check_core = require("apisix.plugins.lib.check_authorization_core")
 
 local plugin_name = "check-authorization"
 
@@ -66,26 +67,19 @@ function _M.rewrite(conf, ctx)
     -- se reinició mientras estaba en el pool), no una caída real. Cada intento fallido
     -- descarta esa conexión; reintentamos en bucle para DRENAR el pool del worker (puede
     -- tener varias muertas). Si el servicio SÍ está caído, todos fallan igual y se sigue
-    -- fallando cerrado (a costa de algo más de latencia).
-    local res, err
-    for attempt = 1, MAX_ATTEMPTS do
-        res, err = request_authorization()
-        if res then
-            break
-        end
+    -- fallando cerrado (a costa de algo más de latencia). Politica de reintentos y
+    -- decision delegadas en check_authorization_core (nucleo puro con TDD).
+    local res, err = check_core.with_retries(request_authorization, MAX_ATTEMPTS, function(attempt, attempt_err)
         core.log.warn("check-authorization: intento ", attempt, "/", MAX_ATTEMPTS,
-            " falló (", err or "desconocido", ")")
-    end
+            " falló (", attempt_err or "desconocido", ")")
+    end)
 
-    -- Fail-closed: si no se puede contactar con el servicio de autorización, se bloquea.
-    if not res then
-        core.log.error("check-authorization: error llamando al servicio: ", err or "desconocido")
-        return core.response.exit(500, { message = "Error interno verificando la autorización" })
+    local outcome = check_core.resolve_outcome(res, err)
+    if outcome.log_message then
+        core.log.error(outcome.log_message)
     end
-
-    -- Solo 200 autoriza; cualquier otra respuesta rechaza la petición con 401.
-    if res.status ~= 200 then
-        return core.response.exit(401, { message = "Credenciales no autorizadas" })
+    if outcome.exit_status then
+        return core.response.exit(outcome.exit_status, { message = outcome.message })
     end
 
     -- 200: autorizado → continúa el resto del pipeline (extract-soe, validate-conditions,
