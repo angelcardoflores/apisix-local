@@ -133,3 +133,86 @@ describe("soe_core.extract_from_uri", function()
         assert.is_nil(soe_core.extract_from_uri(nil))
     end)
 end)
+
+describe("soe_core.resolve_body_text", function()
+    it("devuelve nil si no hay body", function()
+        assert.is_nil(soe_core.resolve_body_text("application/json", nil, { "soe" }))
+    end)
+
+    it("decodifica JSON y encuentra el SOE por nombre reconocido (nivel 1)", function()
+        local found = soe_core.resolve_body_text("application/json", '{"soe":"290123"}', { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("con Content-Type form-urlencoded, encuentra el SOE via escaneo del texto", function()
+        local found = soe_core.resolve_body_text("application/x-www-form-urlencoded", "soe=290123&x=1", { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("JSON anidado (find_by_names de nivel 1 no lo ve): cae al escaneo de texto crudo", function()
+        local found = soe_core.resolve_body_text("application/json", '{"datos":{"soe":"290123"}}', { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("JSON invalido no rompe: cae al escaneo de texto crudo igualmente", function()
+        local found = soe_core.resolve_body_text("application/json", 'no es json pero soe=290123', { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("devuelve nil si no hay SOE en ningun lado del body", function()
+        local found = soe_core.resolve_body_text("application/json", '{"otro":"x"}', { "soe" })
+        assert.is_nil(found)
+    end)
+end)
+
+describe("soe_core.resolve (orden de prioridad: path > query > headers > body)", function()
+    local function materials(overrides)
+        local base = { uri = "/algo", query_args = {}, headers = {}, content_type = "", raw_body = nil }
+        for k, v in pairs(overrides or {}) do
+            base[k] = v
+        end
+        return base
+    end
+
+    it("usa el SOE de la URI aunque los demas tambien tengan uno distinto", function()
+        local found = soe_core.resolve(materials({
+            uri = "/algo/290123/x",
+            query_args = { soe = "410123" },
+            headers = { soe = "410123" },
+            content_type = "application/json",
+            raw_body = '{"soe":"410123"}',
+        }), { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("sin SOE en la URI, usa el de la query aunque headers/body tengan uno distinto", function()
+        local found = soe_core.resolve(materials({
+            query_args = { soe = "290123" },
+            headers = { soe = "410123" },
+            content_type = "application/json",
+            raw_body = '{"soe":"410123"}',
+        }), { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("sin URI ni query, usa el de las cabeceras aunque el body tenga uno distinto", function()
+        local found = soe_core.resolve(materials({
+            headers = { soe = "290123" },
+            content_type = "application/json",
+            raw_body = '{"soe":"410123"}',
+        }), { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("como ultimo recurso, usa el del body", function()
+        local found = soe_core.resolve(materials({
+            content_type = "application/json",
+            raw_body = '{"soe":"290123"}',
+        }), { "soe" })
+        assert.are.equal("290123", found)
+    end)
+
+    it("devuelve nil si el SOE no esta en ningun sitio", function()
+        assert.is_nil(soe_core.resolve(materials(), { "soe" }))
+    end)
+end)

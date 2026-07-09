@@ -6,6 +6,8 @@
 -- body) desde ngx/apisix.core y delega aqui la decision.
 --
 -- Desarrollado test-first (busted): ver apisix/plugins/spec/soe_core_spec.lua.
+local cjson = require("cjson.safe")
+
 local _M = {}
 
 -- Nucleo del patron SOE (codigo de farmacia): formato provincia(2) + "0" + 3 digitos.
@@ -95,6 +97,37 @@ function _M.extract_from_uri(uri)
         return m[1]
     end
     return nil
+end
+
+-- Fuente "body": primero por nombre de campo (si es JSON, decodificando el nivel 1) y,
+-- como ultimo recurso, escaneando el texto crudo -- eso cubre tambien form-urlencoded,
+-- JSON invalido, y JSON anidado (que la decodificacion de nivel 1 no ve).
+function _M.resolve_body_text(content_type, raw_body, names)
+    if not raw_body then
+        return nil
+    end
+
+    content_type = content_type or ""
+    if string.find(content_type, "application/json", 1, true) then
+        local body_json = cjson.decode(raw_body)
+        if body_json then
+            local soe = _M.find_by_names(body_json, names)
+            if soe then
+                return soe
+            end
+        end
+    end
+
+    return _M.scan_by_names(raw_body, names)
+end
+
+-- Orquestador PURO: recibe los "materiales" ya extraidos por el adaptador (extract-soe.lua)
+-- desde ngx/apisix.core, y aplica el orden de prioridad path -> query -> headers -> body.
+function _M.resolve(materials, names)
+    return _M.extract_from_uri(materials.uri)
+        or _M.find_by_names(materials.query_args, names)
+        or _M.find_by_names(materials.headers, names)
+        or _M.resolve_body_text(materials.content_type, materials.raw_body, names)
 end
 
 return _M
