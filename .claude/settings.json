@@ -21,10 +21,33 @@
       "Bash(sed -i 's/KafkaHelper\\\\.ListTopics\\(TimeSpan\\\\.FromSeconds\\(10\\)\\)/await KafkaHelper.ListTopicsAsync\\(\\)/' Tests/PreflightTests.cs)",
       "Bash(dotnet remove *)",
       "Bash(curl.exe -s -o /dev/null -w \"HTTP %{http_code}\\\\n\" -m 10 \"http://localhost:9080/verify/3.0/pingsingle\" -H \"User-Agent: curl-check/1.0\")",
-      "Bash(curl.exe -s -o /dev/null -w \"HTTP %{http_code} time=%{time_total}\\\\n\" -m 10 -k \"https://94.143.136.151:443/\")"
+      "Bash(curl.exe -s -o /dev/null -w \"HTTP %{http_code} time=%{time_total}\\\\n\" -m 10 -k \"https://94.143.136.151:443/\")",
+      "Bash(SCRATCH=\"/c/Users/jlruiz/AppData/Local/Temp/claude/c--Users-jlruiz-source-repos-GitHub-apisix-local/f87718a1-a3f6-4531-b40e-76609fd53c12/scratchpad\" *)",
+      "Bash(git checkout *)",
+      "Bash(mkdir -p /c/Users/jlruiz/source/repos/GitHub/apisix-local/apisix/plugins/lib)",
+      "Bash(mkdir -p /c/Users/jlruiz/source/repos/GitHub/apisix-local/apisix/plugins/spec)",
+      "Bash(mkdir -p /c/Users/jlruiz/source/repos/GitHub/apisix-local/tests/lua-unit)",
+      "Bash(docker build *)",
+      "Bash(bash /c/Users/jlruiz/source/repos/GitHub/apisix-local/tests/lua-unit/run-tests.sh)",
+      "Bash(git add *)",
+      "Bash(python3 -c ' *)",
+      "Bash(bash tests/lua-unit/run-tests.sh)",
+      "Bash(git commit -m ' *)",
+      "Bash(curl.exe -s -w \"\\\\nHTTP %{http_code}\\\\n\" \"http://localhost:9080/stockfarma/algo\")",
+      "Bash(curl.exe -s -w \"\\\\nHTTP %{http_code}\\\\n\" \"http://localhost:9080/stockfarma/290123/algo\")",
+      "Bash(curl.exe -s -w \"\\\\nHTTP %{http_code}\\\\n\" \"http://localhost:9080/stockfarma/2024290123/algo\")",
+      "Bash(curl.exe -s -w \"\\\\nHTTP %{http_code}\\\\n\" \"http://localhost:9080/stockfarma/algo?idFarmacia=290999\")",
+      "Bash(bash tests/lua-unit/run-tests.sh apisix/plugins/spec/redact_spec.lua)",
+      "Bash(bash tests/lua-unit/run-tests.sh apisix/plugins/spec)",
+      "Bash(wc -l /tmp_original_file_logger.lua)",
+      "Bash(head -5 /tmp_original_file_logger.lua)",
+      "Bash(bash tests/lua-unit/run-tests.sh apisix/plugins/spec/check_authorization_core_spec.lua)",
+      "Bash(git commit -m 'tdd\\(check-authorization\\): nucleo puro check_authorization_core.lua \\(reintentos + decision\\) *)",
+      "Bash(git commit -m 'refactor\\(check-authorization\\): delega en check_authorization_core \\(adaptador fino\\) *)"
     ],
     "additionalDirectories": [
-      "C:\\Users\\jlruiz\\source\\repos\\GitHub\\apisix-local\\tests\\ApisixIntegrationTests"
+      "C:\\Users\\jlruiz\\source\\repos\\GitHub\\apisix-local\\tests\\ApisixIntegrationTests",
+      "C:\\Users\\jlruiz\\AppData\\Local\\Temp\\claude\\c--Users-jlruiz-source-repos-GitHub-apisix-local\\f87718a1-a3f6-4531-b40e-76609fd53c12\\scratchpad"
     ]
   }
 }
