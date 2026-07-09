@@ -163,3 +163,25 @@ describe("redact.per_worker_path", function()
         assert.are.equal("/logs/nfv.access-0.log", redact.per_worker_path("/logs/nfv.access.log", 0))
     end)
 end)
+
+describe("redact.truncate_body", function()
+    it("devuelve nil si el body es nil", function()
+        assert.is_nil(redact.truncate_body(nil, 10))
+    end)
+
+    it("devuelve el body tal cual si no excede el tope", function()
+        assert.are.equal("hola", redact.truncate_body("hola", 10))
+    end)
+
+    it("devuelve el body tal cual si mide EXACTAMENTE el tope", function()
+        assert.are.equal("12345", redact.truncate_body("12345", 5))
+    end)
+
+    it("recorta el body a max_bytes si lo excede", function()
+        assert.are.equal("12345", redact.truncate_body("1234567890", 5))
+    end)
+
+    it("sin max_bytes (nil), devuelve el body sin recortar", function()
+        assert.are.equal("1234567890", redact.truncate_body("1234567890", nil))
+    end)
+end)

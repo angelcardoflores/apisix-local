@@ -88,6 +88,15 @@ function _M.maybe_decode_json(tbl, key)
     end
 end
 
+-- Recorta un body al tope de bytes indicado (usado por snapshot_original_body para no
+-- guardar en ctx bodies arbitrariamente grandes). Sin tope, devuelve el body intacto.
+function _M.truncate_body(body, max_bytes)
+    if body and max_bytes and #body > max_bytes then
+        return string.sub(body, 1, max_bytes)
+    end
+    return body
+end
+
 -- Inserta el id de worker antes de la ULTIMA extension del path (o al final si no
 -- tiene extension), para que cada worker de nginx escriba a su propio fichero.
 --   /usr/local/apisix/logs/nfv.log  ->  /usr/local/apisix/logs/nfv-<id>.log
