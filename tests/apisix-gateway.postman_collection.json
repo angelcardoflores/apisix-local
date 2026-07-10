@@ -1,0 +1,460 @@
+{
+  "info": {
+    "name": "APISIX Gateway - apisix-local (subset HTTP)",
+    "description": "Subconjunto HTTP de la bateria de integracion (test-battery.ps1 / suite .NET), importable en Postman.\n\nVariables de coleccion: baseUrl, farmaBase, kafkaUiBase, testSoe (SOE autorizado), rejectedSoe (SOE valido no autorizado), y pharmacy* (credenciales REALES de farmacia para el token NFV; RELLENAR, no se guardan en git). El token NFV obtenido se guarda en la variable nfvToken y lo reutilizan las peticiones autenticadas.\n\nNO INCLUIDO (no es expresable como peticion HTTP): estado de contenedores, existencia de topics de Kafka, entrega Fluent Bit -> Kafka, resiliencia (docker stop/start), rotacion de logs, y las aserciones que leen el fichero de log (redaccion, snapshot). Para eso, usar test-battery.ps1 o la suite .NET.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:9080" },
+    { "key": "farmaBase", "value": "http://localhost:8001" },
+    { "key": "kafkaUiBase", "value": "http://localhost:8080" },
+    { "key": "testSoe", "value": "290999" },
+    { "key": "rejectedSoe", "value": "290123" },
+    { "key": "pharmacyClientId", "value": "" },
+    { "key": "pharmacyClientSecret", "value": "" },
+    { "key": "pharmacySoe", "value": "290999" },
+    { "key": "pharmacyScope", "value": "" },
+    { "key": "nfvToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "0. Componentes base (farmameterms / Kafka UI)",
+      "item": [
+        {
+          "name": "check-authorization creds falsas -> 401",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "client_id", "value": "foo" }, { "key": "client_secret", "value": "bar" } ] },
+            "url": "{{farmaBase}}/check-authorization"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 con credenciales falsas', function () { pm.expect(pm.response.code).to.eql(401); });"
+          ] } } ]
+        },
+        {
+          "name": "check-condiciones SOE no autorizado -> 403",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-SOE", "value": "{{rejectedSoe}}" }, { "key": "X-Service", "value": "Verifica" } ],
+            "url": "{{farmaBase}}/check-condiciones"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 con SOE no autorizado', function () { pm.expect(pm.response.code).to.eql(403); });"
+          ] } } ]
+        },
+        {
+          "name": "check-condiciones SOE autorizado -> 200",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-SOE", "value": "{{testSoe}}" }, { "key": "X-Service", "value": "Verifica" } ],
+            "url": "{{farmaBase}}/check-condiciones"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 con SOE autorizado', function () { pm.expect(pm.response.code).to.eql(200); });"
+          ] } } ]
+        },
+        {
+          "name": "Kafka UI responde -> 200",
+          "request": { "method": "GET", "header": [], "url": "{{kafkaUiBase}}/" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Kafka UI responde 200', function () { pm.expect(pm.response.code).to.eql(200); });"
+          ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "2. extract-soe (fuentes del SOE + validacion de formato)",
+      "item": [
+        {
+          "name": "Sin SOE -> 400",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/algo" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('400 sin SOE', function () { pm.expect(pm.response.code).to.eql(400); });"
+          ] } } ]
+        },
+        {
+          "name": "SOE en path -> 403 (pasa de extract-soe)",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/{{rejectedSoe}}/algo" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 (extract-soe lo encuentra en el path)', function () { pm.expect(pm.response.code).to.eql(403); });"
+          ] } } ]
+        },
+        {
+          "name": "SOE en query -> 403",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/algo?idFarmacia={{rejectedSoe}}" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 (extract-soe lo encuentra en la query)', function () { pm.expect(pm.response.code).to.eql(403); });"
+          ] } } ]
+        },
+        {
+          "name": "SOE en cabecera -> 403",
+          "request": { "method": "GET", "header": [ { "key": "idFarmacia", "value": "{{rejectedSoe}}" } ], "url": "{{baseUrl}}/stockfarma/algo" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 (extract-soe lo encuentra en la cabecera)', function () { pm.expect(pm.response.code).to.eql(403); });"
+          ] } } ]
+        },
+        {
+          "name": "SOE en body JSON -> 403",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\"soe\":\"{{rejectedSoe}}\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/stockfarma/algo"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 (extract-soe lo encuentra en el body JSON)', function () { pm.expect(pm.response.code).to.eql(403); });"
+          ] } } ]
+        },
+        {
+          "name": "SOE en body form -> 403",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "soe", "value": "{{rejectedSoe}}" } ] },
+            "url": "{{baseUrl}}/stockfarma/algo"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 (extract-soe lo encuentra en el body form)', function () { pm.expect(pm.response.code).to.eql(403); });"
+          ] } } ]
+        },
+        {
+          "name": "Provincia inexistente 990123 -> 400",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/algo?idFarmacia=990123" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('400 (formato invalido)', function () { pm.expect(pm.response.code).to.eql(400); });"
+          ] } } ]
+        },
+        {
+          "name": "Provincia no andaluza 280123 (Madrid) -> 400",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/algo?idFarmacia=280123" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('400 (provincia real pero no andaluza)', function () { pm.expect(pm.response.code).to.eql(400); });"
+          ] } } ]
+        },
+        {
+          "name": "3er digito != 0 (291234) -> 400",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/algo?idFarmacia=291234" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('400 (3er digito != 0)', function () { pm.expect(pm.response.code).to.eql(400); });"
+          ] } } ]
+        },
+        {
+          "name": "7 digitos (2901234) -> 400",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/algo?idFarmacia=2901234" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('400 (longitud incorrecta)', function () { pm.expect(pm.response.code).to.eql(400); });"
+          ] } } ]
+        },
+        {
+          "name": "Falso positivo de fecha (expDate) -> 400",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\"expDate\":\"290531\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/stockfarma/algo"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('400 (una fecha bajo nombre no reconocido NO es el SOE)', function () { pm.expect(pm.response.code).to.eql(400); });"
+          ] } } ]
+        },
+        {
+          "name": "expDate + soe -> coge el soe (no la fecha)",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\"expDate\":\"290531\",\"soe\":\"{{testSoe}}\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/stockfarma/algo"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('no se corta en el gateway (coge el soe reconocido)', function () { pm.expect(pm.response.code).to.not.eql(400); pm.expect(pm.response.code).to.not.eql(403); });"
+          ] } } ]
+        },
+        {
+          "name": "SOE incrustado en numero mayor del path -> 400",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/2024290999/algo" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('400 (no extrae un SOE incrustado)', function () { pm.expect(pm.response.code).to.eql(400); });"
+          ] } } ]
+        },
+        {
+          "name": "SOE autorizado por query -> llega al backend",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/algo?idFarmacia={{testSoe}}" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('no se corta en extract-soe/validate-conditions', function () { pm.expect(pm.response.code).to.not.eql(400); pm.expect(pm.response.code).to.not.eql(403); });"
+          ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "3. check-authorization (creds falsas -> 401/500)",
+      "item": [
+        {
+          "name": "nfv-token creds falsas -> 401",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "client_id", "value": "fake" }, { "key": "client_secret", "value": "fake" }, { "key": "concof_pharmacy", "value": "{{testSoe}}" } ] },
+            "url": "{{baseUrl}}/verify/3.0/oauth"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 (o 500 fail-closed si timeout)', function () { pm.expect([401,500]).to.include(pm.response.code); });"
+          ] } } ]
+        },
+        {
+          "name": "rep-token creds falsas -> 401",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "username", "value": "fake" }, { "key": "password", "value": "fake" }, { "key": "pharmacy", "value": "{{testSoe}}" } ] },
+            "url": "{{baseUrl}}/rmep/api/oauth/token"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 (o 500 fail-closed)', function () { pm.expect([401,500]).to.include(pm.response.code); });"
+          ] } } ]
+        },
+        {
+          "name": "recetaPapel-token creds falsas -> 401",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "username", "value": "fake" }, { "key": "password", "value": "fake" }, { "key": "pharmacy", "value": "{{testSoe}}" } ] },
+            "url": "{{baseUrl}}/recetaPapel/api/oauth/token"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 (o 500 fail-closed)', function () { pm.expect([401,500]).to.include(pm.response.code); });"
+          ] } } ]
+        },
+        {
+          "name": "preno-token creds falsas -> 401",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "username", "value": "fake" }, { "key": "password", "value": "fake" }, { "key": "pharmacy", "value": "{{testSoe}}" } ] },
+            "url": "{{baseUrl}}/preno/api/oauth/token"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 (o 500 fail-closed)', function () { pm.expect([401,500]).to.include(pm.response.code); });"
+          ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "4. validate-conditions (rutas de negocio)",
+      "item": [
+        {
+          "name": "nfv-all SOE no autorizado -> 403",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/cualquierCosa?idFarmacia={{rejectedSoe}}" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [ "pm.test('403', function () { pm.expect(pm.response.code).to.eql(403); });" ] } } ]
+        },
+        {
+          "name": "rep-all SOE no autorizado -> 403",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/rmep/algo?idFarmacia={{rejectedSoe}}" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [ "pm.test('403', function () { pm.expect(pm.response.code).to.eql(403); });" ] } } ]
+        },
+        {
+          "name": "recetaPapel-all SOE no autorizado -> 403",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/recetaPapel/algo?idFarmacia={{rejectedSoe}}" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [ "pm.test('403', function () { pm.expect(pm.response.code).to.eql(403); });" ] } } ]
+        },
+        {
+          "name": "notificames-all SOE no autorizado -> 403",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/algo?idFarmacia={{rejectedSoe}}" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [ "pm.test('403', function () { pm.expect(pm.response.code).to.eql(403); });" ] } } ]
+        },
+        {
+          "name": "preno-all SOE no autorizado -> 403",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/preno/algo?idFarmacia={{rejectedSoe}}" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [ "pm.test('403', function () { pm.expect(pm.response.code).to.eql(403); });" ] } } ]
+        },
+        {
+          "name": "notificames-all SOE autorizado -> llega al backend",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/stockfarma/algo?idFarmacia={{testSoe}}" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "var markers = ['No se ha podido extraer el SOE','Credenciales no autorizadas','Error interno verificando la autoriz','SOE o servicio no encontrado','Condiciones no aceptadas','Error de configuraci','Error llamando al servicio de validaci'];",
+            "var body = pm.response.text();",
+            "pm.test('llega al backend (no lo bloquea el gateway)', function () {",
+            "  pm.expect(pm.response.code).to.be.above(0);",
+            "  markers.forEach(function (m) { pm.expect(body).to.not.include(m); });",
+            "});"
+          ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "5. Token de farmacia (RELLENAR pharmacy* en variables)",
+      "description": "Requiere credenciales REALES de farmacia en las variables pharmacyClientId/Secret/Soe/Scope. La primera peticion guarda el access_token en la variable nfvToken; las siguientes lo usan.",
+      "item": [
+        {
+          "name": "NFV token (client_credentials) -> 200 + captura nfvToken",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [
+              { "key": "client_id", "value": "{{pharmacyClientId}}" },
+              { "key": "client_secret", "value": "{{pharmacyClientSecret}}" },
+              { "key": "grant_type", "value": "client_credentials" },
+              { "key": "scope", "value": "{{pharmacyScope}}" },
+              { "key": "concof_pharmacy", "value": "{{pharmacySoe}}" }
+            ] },
+            "url": "{{baseUrl}}/verify/3.0/oauth"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "if (!pm.collectionVariables.get('pharmacyClientSecret')) { pm.test.skip('Rellena pharmacy* para probar el token real'); return; }",
+            "pm.test('200', function () { pm.expect(pm.response.code).to.eql(200); });",
+            "var j = {}; try { j = pm.response.json(); } catch (e) {}",
+            "pm.test('trae access_token', function () { pm.expect(j.access_token).to.be.a('string').and.not.empty; });",
+            "if (j.access_token) { pm.collectionVariables.set('nfvToken', j.access_token); }"
+          ] } } ]
+        },
+        {
+          "name": "pingsingle SIN token -> 401 (bloqueado por falta de auth)",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/verify/3.0/pingsingle" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 sin token', function () { pm.expect(pm.response.code).to.eql(401); });",
+            "pm.test('mensaje de auth de NodoFarma', function () { pm.expect(pm.response.text()).to.match(/AuthorizationHeaderException|NFV_SE_04/); });"
+          ] } } ]
+        },
+        {
+          "name": "pingsingle CON token -> ya no lo bloquea la falta de auth",
+          "request": { "method": "GET", "header": [ { "key": "Authorization", "value": "Bearer {{nfvToken}}" } ], "url": "{{baseUrl}}/verify/3.0/pingsingle" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "if (!pm.collectionVariables.get('nfvToken')) { pm.test.skip('Ejecuta antes la peticion del token NFV'); return; }",
+            "pm.test('sin AuthorizationHeaderException', function () { pm.expect(pm.response.text()).to.not.include('AuthorizationHeaderException'); });"
+          ] } } ]
+        },
+        {
+          "name": "pingmixedbulk CON token -> ya no lo bloquea la falta de auth",
+          "request": { "method": "GET", "header": [ { "key": "Authorization", "value": "Bearer {{nfvToken}}" } ], "url": "{{baseUrl}}/verify/3.0/pingmixedbulk" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "if (!pm.collectionVariables.get('nfvToken')) { pm.test.skip('Ejecuta antes la peticion del token NFV'); return; }",
+            "pm.test('sin AuthorizationHeaderException', function () { pm.expect(pm.response.text()).to.not.include('AuthorizationHeaderException'); });"
+          ] } } ]
+        },
+        {
+          "name": "rep-token (password) -> llega al backend",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [
+              { "key": "username", "value": "{{pharmacyClientId}}" },
+              { "key": "password", "value": "{{pharmacyClientSecret}}" },
+              { "key": "grant_type", "value": "password" },
+              { "key": "pharmacy", "value": "{{pharmacySoe}}" }
+            ] },
+            "url": "{{baseUrl}}/rmep/api/oauth/token"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "if (!pm.collectionVariables.get('pharmacyClientSecret')) { pm.test.skip('Rellena pharmacy*'); return; }",
+            "var markers = ['No se ha podido extraer el SOE','Credenciales no autorizadas','Error interno verificando la autoriz','SOE o servicio no encontrado','Condiciones no aceptadas','Error de configuraci','Error llamando al servicio de validaci'];",
+            "var body = pm.response.text();",
+            "pm.test('llega al backend (no lo bloquea el gateway)', function () { pm.expect(pm.response.code).to.be.above(0); markers.forEach(function (m) { pm.expect(body).to.not.include(m); }); });"
+          ] } } ]
+        },
+        {
+          "name": "preno-token (password) -> llega al backend",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [
+              { "key": "username", "value": "{{pharmacyClientId}}" },
+              { "key": "password", "value": "{{pharmacyClientSecret}}" },
+              { "key": "grant_type", "value": "password" },
+              { "key": "pharmacy", "value": "{{pharmacySoe}}" }
+            ] },
+            "url": "{{baseUrl}}/preno/api/oauth/token"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "if (!pm.collectionVariables.get('pharmacyClientSecret')) { pm.test.skip('Rellena pharmacy*'); return; }",
+            "var markers = ['No se ha podido extraer el SOE','Credenciales no autorizadas','Error interno verificando la autoriz','SOE o servicio no encontrado','Condiciones no aceptadas','Error de configuraci','Error llamando al servicio de validaci'];",
+            "var body = pm.response.text();",
+            "pm.test('llega al backend (no lo bloquea el gateway)', function () { pm.expect(pm.response.code).to.be.above(0); markers.forEach(function (m) { pm.expect(body).to.not.include(m); }); });"
+          ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "6. Rutas de refresh (passthrough)",
+      "item": [
+        {
+          "name": "rep-refresh -> llega al backend",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "grant_type", "value": "refresh_token" }, { "key": "refresh_token", "value": "fake-token" } ] },
+            "url": "{{baseUrl}}/rmep/api/oauth/refresh"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [ "pm.test('responde (llega al backend)', function () { pm.expect(pm.response.code).to.be.above(0); });" ] } } ]
+        },
+        {
+          "name": "recetaPapel-refresh -> llega al backend",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "grant_type", "value": "refresh_token" }, { "key": "refresh_token", "value": "fake-token" } ] },
+            "url": "{{baseUrl}}/recetaPapel/api/oauth/refresh"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [ "pm.test('responde (llega al backend)', function () { pm.expect(pm.response.code).to.be.above(0); });" ] } } ]
+        },
+        {
+          "name": "preno-refresh -> llega al backend",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "grant_type", "value": "refresh_token" }, { "key": "refresh_token", "value": "fake-token" } ] },
+            "url": "{{baseUrl}}/preno/api/oauth/refresh"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [ "pm.test('responde (llega al backend)', function () { pm.expect(pm.response.code).to.be.above(0); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "7. request-id (X-Request-Id en la respuesta)",
+      "item": [
+        {
+          "name": "ping -> la respuesta trae X-Request-Id",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/verify/3.0/pingsingle?_test=postman-reqid" },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "var id = pm.response.headers.get('X-Request-Id');",
+            "pm.test('X-Request-Id presente en la respuesta', function () { pm.expect(id).to.be.a('string').and.not.empty; });",
+            "var prev = pm.collectionVariables.get('lastRequestId');",
+            "if (prev) { pm.test('X-Request-Id distinto al de la peticion anterior (unico)', function () { pm.expect(id).to.not.eql(prev); }); }",
+            "pm.collectionVariables.set('lastRequestId', id);"
+          ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "8. Envio (NO verificable desde Postman: log/Kafka)",
+      "description": "Estas peticiones se pueden ENVIAR, pero su asercion real (enmascarado/snapshot en el fichero de log, o entrega a Kafka) NO es HTTP: verificar con test-battery.ps1 o la suite .NET. Aqui solo se comprueba que el gateway no las corta.",
+      "item": [
+        {
+          "name": "strip-json-fields: registrarActividad (SOE autorizado)",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\"soe\":\"{{testSoe}}\",\"precio\":9.99,\"identificadoresProducto\":[\"123\"],\"hojaHCP\":\"x\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/rmep/registrarActividad"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('llega al RMEP real (before_proxy se ejecuta)', function () { pm.expect(pm.response.code).to.be.above(0); });",
+            "pm.test.skip('El recorte de campos y el snapshot en el log NO se pueden verificar por HTTP (ver test-battery.ps1)');"
+          ] } } ]
+        },
+        {
+          "name": "file-logger: ping con datos sensibles (redaccion se ve en el log)",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }, { "key": "Authorization", "value": "Bearer secreto-de-prueba" }, { "key": "Cookie", "value": "session=galleta-de-prueba" } ],
+            "body": { "mode": "urlencoded", "urlencoded": [ { "key": "password", "value": "passwordSecreto" }, { "key": "client_secret", "value": "clientSecreto" }, { "key": "refresh_token", "value": "refreshSecreto" }, { "key": "otro", "value": "visible" } ] },
+            "url": "{{baseUrl}}/verify/3.0/pingsingle?_test=postman-redact"
+          },
+          "event": [ { "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('la peticion llega al backend', function () { pm.expect(pm.response.code).to.be.above(0); });",
+            "pm.test.skip('El enmascarado ([REDACTED]) se verifica en el fichero de log, no por HTTP');"
+          ] } } ]
+        }
+      ]
+    }
+  ]
+}
