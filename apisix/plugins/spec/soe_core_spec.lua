@@ -216,3 +216,12 @@ describe("soe_core.resolve (orden de prioridad: path > query > headers > body)",
         assert.is_nil(soe_core.resolve(materials(), { "soe" }))
     end)
 end)
+
+-- === Cobertura anadida tras la auditoria de huecos (clase A) ===
+describe("soe_core.resolve_body_text (SOE numerico en JSON)", function()
+    it("acepta el SOE decodificado como NUMERO en el body JSON (sin comillas)", function()
+        -- '{"soe":290123}' decodifica 'soe' como number; find_by_names debe forzar tostring.
+        local found = soe_core.resolve_body_text("application/json", '{"soe":290123}', { "soe" })
+        assert.are.equal("290123", found)
+    end)
+end)

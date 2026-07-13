@@ -141,3 +141,21 @@ describe("core.resolve_outcome", function()
         assert.is_nil(outcome.log_message)
     end)
 end)
+
+-- === Cobertura anadida tras la auditoria de huecos (clase A) ===
+describe("core.with_retries (callback en el ULTIMO intento fallido)", function()
+    it("invoca on_attempt_failed en CADA intento cuando fallan TODOS, incluido el ultimo", function()
+        -- El spec previo solo probaba el callback con exito posterior (1 invocacion). Aqui
+        -- se fija que, al agotar los intentos, el ultimo fallo tambien se notifica (N warns).
+        local log = {}
+        local function request_fn() return nil, "boom" end
+
+        core.with_retries(request_fn, 3, function(attempt, err)
+            table.insert(log, { attempt = attempt, err = err })
+        end)
+
+        assert.are.equal(3, #log)
+        assert.are.equal(3, log[3].attempt)
+        assert.are.equal("boom", log[3].err)
+    end)
+end)

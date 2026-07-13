@@ -185,3 +185,40 @@ describe("redact.truncate_body", function()
         assert.are.equal("1234567890", redact.truncate_body("1234567890", nil))
     end)
 end)
+
+-- === Cobertura anadida tras la auditoria de huecos (clase A) ===
+describe("redact.redact_json (campo sensible cuyo valor es una tabla)", function()
+    it("colapsa el subarbol entero a [REDACTED] sin descender (rama elseif)", function()
+        -- Si la clave es sensible y su valor es un objeto, NO se desciende: se reemplaza
+        -- el subarbol completo. Determinista, pero fragil si alguien reordena el if/elseif.
+        local obj = { access_token = { jwt = "x", exp = 1 } }
+        redact.redact_json(obj)
+        assert.are.equal("[REDACTED]", obj.access_token)
+    end)
+end)
+
+describe("redact.redact_form_string (casos limite adicionales)", function()
+    -- CARACTERIZACION del comportamiento ACTUAL (sobre-redaccion): el regex de form no
+    -- ancla el inicio del nombre, asi que un campo NO sensible cuyo nombre TERMINA en uno
+    -- sensible tambien se enmascara. Es seguro (no filtra) pero incorrecto.
+    -- Ver docs/decisiones-pendientes.md (D2): si se adopta "match exacto de nombre de
+    -- campo", este test debe pasar a esperar "xpassword=secreto".
+    it("[caracterizacion] sobre-redacta un prefijo: xpassword=... -> xpassword=[REDACTED]", function()
+        assert.are.equal("xpassword=[REDACTED]", redact.redact_form_string("xpassword=secreto"))
+    end)
+
+    it("enmascara TODAS las apariciones de un campo sensible repetido (gsub global)", function()
+        assert.are.equal("password=[REDACTED]&password=[REDACTED]",
+            redact.redact_form_string("password=a&password=b"))
+    end)
+end)
+
+describe("redact.maybe_decode_json (literal JSON 'false')", function()
+    -- El guard es 'decoded ~= nil' (no truthiness): por eso el literal 'false' se asigna.
+    -- Si alguien lo cambiara a 'if decoded then', 'false' dejaria de decodificarse. Fijado.
+    it("decodifica el literal 'false' a booleano false", function()
+        local tbl = { body = "false" }
+        redact.maybe_decode_json(tbl, "body")
+        assert.are.equal(false, tbl.body)
+    end)
+end)
