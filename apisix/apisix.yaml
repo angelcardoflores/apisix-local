@@ -331,9 +331,10 @@ routes:
       check-authorization:
         authorization_uri: "http://farmameterms:8001/check-authorization"
         timeout: 1000
-      rep-token-rewrite:
-        # TODO: scope real del servicio veterinario (lo facilita Farmacia/COF, ver seccion 3.1).
-        scope: "TODO_SCOPE_VETERINARIA"
+      # Igual que recetaPapel: sin 'scope' en la ruta -> el plugin usa REP_SCOPE del entorno.
+      # OJO: esto hace que el token veterinario use el MISMO scope que REP/recetaPapel. Si el
+      # servicio veterinario necesita su propio scope, poner aqui 'scope: "<valor>"' (como preno).
+      rep-token-rewrite: {}
 
   # Refresh: solo lleva refresh_token (sin SOE ni credenciales) → passthrough + log a recetaVeterinaria.log.
   - id: recetaVeterinaria-refresh
