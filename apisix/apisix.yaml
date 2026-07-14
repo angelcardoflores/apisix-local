@@ -317,12 +317,10 @@ routes:
     priority: 15
 
   # ============ RecetaVeterinaria (Nodofarma Veterinaria / Prescrivet) ============
-  # Token: password grant. La cabecera Authorization (Basic, provista por el cliente/CGCOF)
-  # se pasa INTACTA al upstream — ningun plugin toca las cabeceras del cliente.
-  # SUPUESTO (revisar con negocio): igual que REP, el gateway reescribe el body con las
-  # credenciales del Colegio (rep-token-rewrite). Si el modelo veterinario fuese passthrough
-  # (la farmacia manda sus propias credenciales), basta QUITAR rep-token-rewrite y
-  # check-authorization de esta ruta.
+  # Token: password grant, MISMO modelo que REP (confirmado): el gateway valida las
+  # credenciales de la farmacia (check-authorization) y reescribe el body con las del
+  # Colegio (rep-token-rewrite). La cabecera Authorization (Basic, del cliente/CGCOF) se
+  # pasa INTACTA al upstream — ningun plugin toca las cabeceras del cliente.
   - id: recetaVeterinaria-token
     uri: /prescrivet/api/oauth/token
     service_id: recetaVeterinaria-service
