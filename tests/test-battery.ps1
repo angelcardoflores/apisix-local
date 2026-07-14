@@ -279,7 +279,7 @@ Assert-Test -Name "farmameterms /check-condiciones con SOE autorizado ($TestSoe)
     -Condition ($farmaCondOk.Status -eq 200) -Detail "HTTP $($farmaCondOk.Status)"
 
 $topics = docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --list --bootstrap-server localhost:9092 2>$null
-$expectedTopics = @("logs-nfv", "logs-rmep", "logs-recetaPapel", "logs-notificames", "logs-preciosNotificados")
+$expectedTopics = @("logs-nfv", "logs-rmep", "logs-recetaPapel", "logs-notificames", "logs-preciosNotificados", "logs-recetaVeterinaria")
 foreach ($t in $expectedTopics) {
     Assert-Test -Name "Topic de Kafka '$t' existe" -Condition ($topics -contains $t) -Detail "topics: $($topics -join ', ')"
 }
@@ -353,7 +353,8 @@ $tokenRoutes = @(
     @{ Name = "nfv-token";  Url = "$BaseUrl/verify/3.0/oauth";           Body = "client_id=fake&client_secret=fake&concof_pharmacy=$TestSoe" },
     @{ Name = "rep-token";  Url = "$BaseUrl/rmep/api/oauth/token";       Body = "username=fake&password=fake&pharmacy=$TestSoe" },
     @{ Name = "recetaPapel-token"; Url = "$BaseUrl/recetaPapel/api/oauth/token"; Body = "username=fake&password=fake&pharmacy=$TestSoe" },
-    @{ Name = "preno-token"; Url = "$BaseUrl/preno/api/oauth/token";     Body = "username=fake&password=fake&pharmacy=$TestSoe" }
+    @{ Name = "preno-token"; Url = "$BaseUrl/preno/api/oauth/token";     Body = "username=fake&password=fake&pharmacy=$TestSoe" },
+    @{ Name = "recetaVeterinaria-token"; Url = "$BaseUrl/prescrivet/api/oauth/token"; Body = "username=fake&password=fake&pharmacy=$TestSoe" }
 )
 foreach ($t in $tokenRoutes) {
     $r = Invoke-Http -Method POST -Url $t.Url -ContentType "application/x-www-form-urlencoded" -Body $t.Body
@@ -790,6 +791,32 @@ if (-not $SkipKafkaOutageTest) {
 } else {
     Write-Section "10. Resiliencia (Kafka/farmameterms/Fluent Bit/log-rotator) -- OMITIDA (-SkipKafkaOutageTest)"
 }
+
+# ---------------------------------------------------------------------------
+# 11. Servicio RecetaVeterinaria (Nodofarma Veterinaria / Prescrivet, /prescrivet/*)
+# ---------------------------------------------------------------------------
+Write-Section "11. Servicio RecetaVeterinaria (/prescrivet/*)"
+Write-Host "  (mismo pipeline que REP: extract-soe + validate-conditions con Service=RecetaVeterinaria)"
+
+$r = Invoke-Http -Method GET -Url "$BaseUrl/prescrivet/prescription?prescriptioncode=X"
+Assert-Test -Name "prescription sin pharmacyid -> 400 (extract-soe)" -Condition ($r.Status -eq 400) -Detail "HTTP $($r.Status): $($r.Body)"
+
+$r = Invoke-Http -Method GET -Url "$BaseUrl/prescrivet/prescription?prescriptioncode=X&pharmacyid=$RejectedSoe"
+Assert-Test -Name "prescription con SOE rechazado en query -> 403 (Service=RecetaVeterinaria)" -Condition ($r.Status -eq 403) -Detail "HTTP $($r.Status): $($r.Body)"
+
+$r = Invoke-Http -Method GET -Url "$BaseUrl/prescrivet/newcode?prescriptioncode=X&pharmacyid=$RejectedSoe"
+Assert-Test -Name "newcode con SOE rechazado en query -> 403" -Condition ($r.Status -eq 403) -Detail "HTTP $($r.Status)"
+
+$r = Invoke-Http -Method POST -Url "$BaseUrl/prescrivet/dispense/$RejectedSoe"
+Assert-Test -Name "dispense con SOE en el PATH rechazado -> 403" -Condition ($r.Status -eq 403) -Detail "HTTP $($r.Status)"
+
+$r = Invoke-Http -Method POST -Url "$BaseUrl/prescrivet/modify/$RejectedSoe"
+Assert-Test -Name "modify con SOE en el PATH rechazado -> 403" -Condition ($r.Status -eq 403) -Detail "HTTP $($r.Status)"
+
+# El servicio veterinario es NACIONAL, pero extract-soe solo reconoce provincias andaluzas.
+# Para este colegio (solo Andalucia) es correcto; se documenta el limite.
+$r = Invoke-Http -Method GET -Url "$BaseUrl/prescrivet/prescription?prescriptioncode=X&pharmacyid=280123"
+Assert-Test -Name "pharmacyid de provincia NO andaluza (280123, Madrid) -> 400 (limite andaluz)" -Condition ($r.Status -eq 400) -Detail "HTTP $($r.Status)"
 
 # ---------------------------------------------------------------------------
 # Resumen

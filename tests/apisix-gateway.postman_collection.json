@@ -455,6 +455,171 @@
           ] } } ]
         }
       ]
+    },
+    {
+      "name": "9. RecetaVeterinaria (Prescrivet, /prescrivet/*)",
+      "description": "Servicio veterinario: mismo pipeline que REP. RejectedSoe provoca el 403 de validate-conditions (Service=RecetaVeterinaria); token con creds falsas -> 401.",
+      "item": [
+        {
+          "name": "prescription sin pharmacyid -> 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/prescrivet/prescription?prescriptioncode=X"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', function () { pm.expect(pm.response.code).to.eql(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "prescription SOE rechazado en query -> 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/prescrivet/prescription?prescriptioncode=X&pharmacyid={{rejectedSoe}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', function () { pm.expect(pm.response.code).to.eql(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "newcode SOE rechazado en query -> 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/prescrivet/newcode?prescriptioncode=X&pharmacyid={{rejectedSoe}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', function () { pm.expect(pm.response.code).to.eql(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "dispense SOE en el PATH rechazado -> 403",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/prescrivet/dispense/{{rejectedSoe}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', function () { pm.expect(pm.response.code).to.eql(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "modify SOE en el PATH rechazado -> 403",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/prescrivet/modify/{{rejectedSoe}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', function () { pm.expect(pm.response.code).to.eql(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "pharmacyid provincia NO andaluza (280123) -> 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/prescrivet/prescription?prescriptioncode=X&pharmacyid=280123"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', function () { pm.expect(pm.response.code).to.eql(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "token creds falsas -> 401/500",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "username",
+                  "value": "fake"
+                },
+                {
+                  "key": "password",
+                  "value": "fake"
+                },
+                {
+                  "key": "pharmacy",
+                  "value": "{{testSoe}}"
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/prescrivet/api/oauth/token"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 (o 500 fail-closed si timeout)', function () { pm.expect([401,500]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }
