@@ -78,6 +78,11 @@ plugins:
   - strip-json-fields
 
 nginx_config:
+  # Nº de workers FIJO (no 'auto'): con 'auto' cada contenedor arranca tantos workers
+  # como cores tenga el HOST, ignorando los límites de CPU del contenedor — en K8s/prod
+  # esto dispara memoria y ficheros de log por worker sin ganar nada. 4 cubre de sobra
+  # la carga proyectada (~250 req/s de pico) y acota los nfv-N.log a 4 por servicio.
+  worker_processes: 4
   # Expone estas variables del entorno a los workers de nginx (directivas `env`),
   # para que los plugins puedan leerlas con os.getenv().
   envs:
@@ -85,3 +90,12 @@ nginx_config:
     - COF_CLIENT_SECRET
     - NFV_SCOPE
     - REP_SCOPE
+
+plugin_attr:
+  # Endpoint de métricas para Prometheus (plugin 'prometheus', activado en la regla
+  # global de apisix.yaml). 0.0.0.0 para poder consultarlo desde fuera del contenedor;
+  # el puerto 9091 NO se publica al exterior en producción (solo lo rasca Prometheus).
+  prometheus:
+    export_addr:
+      ip: 0.0.0.0
+      port: 9091

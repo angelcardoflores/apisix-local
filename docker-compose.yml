@@ -87,6 +87,10 @@ services:
   # disco. Si Kafka cae, acumula en disco y se pone al día al volver (sin perder datos).
   fluent-bit:
     image: fluent/fluent-bit:latest   # pin a una versión fija para producción
+    environment:
+      # fluent-bit.conf es el MISMO en todos los entornos; los brokers van por variable
+      # (aquí 1 broker; en casi-prod, los 3 del clúster).
+      - KAFKA_BROKERS=kafka:9092
     volumes:
       - ./fluent-bit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
       - apisix-logs:/var/log/apisix:ro

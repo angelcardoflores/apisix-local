@@ -76,6 +76,11 @@ global_rules:
       request-id:
         header_name: X-Request-Id
         include_in_response: true
+      # Métricas por ruta (latencia, códigos, ancho de banda) expuestas en :9091
+      # (plugin_attr en config.yaml). prefer_name: las series usan el nombre de la
+      # ruta/servicio en vez del id — legible en Grafana.
+      prometheus:
+        prefer_name: true
 
 services:
 
