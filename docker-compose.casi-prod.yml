@@ -1,0 +1,286 @@
+# Entorno local "casi-prod": reproduce la TOPOLOGÍA del diseño de producción
+# (docs/gateway-arquitectura.docx) en una sola máquina, para pulir configuración
+# antes de la puesta en producción:
+#
+#   cliente --TLS--> lb (nginx, L7) --> apisix1 / apisix2 (activo-activo, config idéntica)
+#                                         |--> farmameterms x2 (HA, DNS round-robin)
+#                                         |--> mock-nfv (suplanta a NodoFarma: la prepro
+#                                         |    real rate-limita y no sirve para carga)
+#   apisixN -> ficheros de log -> fluent-bit-N (uno POR NODO) -> kafka1/2/3 (RF=3)
+#
+# Convive con el stack de dev (docker-compose.yml): proyecto, red, volúmenes e imágenes
+# distintos; los puertos publicados no chocan. Arrancar SIEMPRE con casi-prod/up.ps1
+# (genera los certificados y el apisix.yaml derivado ANTES de levantar).
+#
+# Paridad con prod: solo se publica el borde (LB). kafka-ui y los puertos de métricas
+# se publican aquí como herramienta de diagnóstico local; en producción NO se exponen.
+name: casi-prod
+
+# Config común de los dos nodos APISIX. La imagen es AUTOCONTENIDA (config y plugins
+# copiados en el build, como pedirá prod/K8s); solo se monta encima el apisix.yaml
+# GENERADO (upstreams apuntando al mock) y el volumen de logs propio del nodo.
+x-apisix-common: &apisix-common
+  build:
+    context: ./apisix
+  image: casi-prod-apisix
+  environment:
+    - COF_CLIENT_ID=${COF_CLIENT_ID}
+    - COF_CLIENT_SECRET=${COF_CLIENT_SECRET}
+    - NFV_SCOPE=${NFV_SCOPE}
+    - REP_SCOPE=${REP_SCOPE}
+  healthcheck:
+    # OJO: no comprobar contra :9080 — cualquier URI cae en la ruta catch-all de
+    # negocio y cada check acabaría como un 400 en el log que va a Kafka (ruido).
+    # El endpoint de métricas responde desde el mismo nginx sin pasar por rutas.
+    test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:9091/apisix/prometheus/metrics"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 10s
+  deploy:
+    resources:
+      limits:
+        cpus: "2"
+        memory: 512M
+  restart: unless-stopped
+  depends_on:
+    logs-init:
+      condition: service_completed_successfully
+    farmameterms:
+      condition: service_started
+    kafka-init:
+      condition: service_completed_successfully
+    mock-nfv:
+      condition: service_started
+
+services:
+
+  # ---------------- Borde: balanceador L7 con TLS ----------------
+  lb:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./casi-prod/lb/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./casi-prod/certs:/etc/nginx/certs:ro
+    ports:
+      - "9443:443"   # entrada TLS (única entrada "de verdad", como en prod)
+      - "9081:80"    # http -> redirección a https
+    depends_on:
+      apisix1:
+        condition: service_healthy
+      apisix2:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 128M
+    restart: unless-stopped
+
+  # ---------------- Gateway: 2 nodos APISIX activo-activo ----------------
+  # Ajusta permisos de los volúmenes de logs para que los workers (nobody) puedan
+  # crear sus ficheros por worker (mismo motivo que en dev). Corre una vez y sale.
+  logs-init:
+    image: busybox
+    command: sh -c "chmod 777 /logs1 /logs2"
+    volumes:
+      - apisix1-logs:/logs1
+      - apisix2-logs:/logs2
+
+  apisix1:
+    <<: *apisix-common
+    volumes:
+      - ./casi-prod/generated/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+      - apisix1-logs:/usr/local/apisix/logs
+    ports:
+      - "9191:9091"  # métricas prometheus del nodo 1 (diagnóstico local; en prod no se publica)
+
+  apisix2:
+    <<: *apisix-common
+    volumes:
+      - ./casi-prod/generated/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+      - apisix2-logs:/usr/local/apisix/logs
+    ports:
+      - "9192:9091"  # métricas prometheus del nodo 2
+
+  # ---------------- Validación: farmameterms en HA ----------------
+  # 2 réplicas tras el MISMO nombre DNS (round-robin del DNS interno de Docker),
+  # igual que hará un Service de K8s. Sin puertos publicados: solo se llega a él
+  # desde dentro (paridad con prod). PENDIENTE (prod): endpoint /health para liveness.
+  farmameterms:
+    build:
+      context: ./farmameterms
+      args:
+        REPO_URL: ${REPO_URL}
+        BRANCH: ${BRANCH}
+        GIT_TOKEN: ${GIT_TOKEN}
+    image: casi-prod-farmameterms
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: "1"
+          memory: 384M
+    restart: unless-stopped
+
+  # ---------------- Mock de NodoFarma ----------------
+  # Suplanta TODOS los upstreams (el generador apunta los 6 a mock-nfv:8443). TLS con
+  # certificado autofirmado (por eso el apisix.yaml generado lleva verify: false; la ruta
+  # verify: true se ejercita a diario en dev contra la prepro real). Añade ~40 ms de
+  # latencia para parecerse a un backend real.
+  mock-nfv:
+    image: openresty/openresty:alpine
+    volumes:
+      - ./casi-prod/mock-nfv/nginx.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro
+      - ./casi-prod/certs:/certs:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 128M
+    restart: unless-stopped
+
+  # ---------------- Kafka: clúster de 3 brokers (KRaft) ----------------
+  # RF=3 y min.insync.replicas=2 como en prod: sobrevive a la caída de 1 broker sin
+  # perder mensajes. PENDIENTE (prod): SASL+TLS+ACL (aquí PLAINTEXT, red interna).
+  # Sin volumen de datos: el histórico no sobrevive a un 'down' (es un banco de pruebas).
+  kafka1:
+    image: apache/kafka:3.7.0
+    environment: &kafka-common-env
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka1:9093,2@kafka2:9093,3@kafka3:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      # La hora la pone el broker al escribir (mismo motivo que en dev).
+      KAFKA_LOG_MESSAGE_TIMESTAMP_TYPE: LogAppendTime
+      # Heap capado: 3 brokers en una máquina de desarrollo.
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
+      # El ID de clúster debe ser EL MISMO en los 3 brokers (si no, forman 3 clústeres).
+      CLUSTER_ID: TXlLYWZrYUNhc2lQcm9kMQ
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka1:9092
+    deploy: &kafka-limits
+      resources:
+        limits:
+          cpus: "1"
+          memory: 768M
+    restart: unless-stopped
+
+  kafka2:
+    image: apache/kafka:3.7.0
+    environment:
+      <<: *kafka-common-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka2:9092
+    deploy: *kafka-limits
+    restart: unless-stopped
+
+  kafka3:
+    image: apache/kafka:3.7.0
+    environment:
+      <<: *kafka-common-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka3:9092
+    deploy: *kafka-limits
+    restart: unless-stopped
+
+  kafka-init:
+    image: apache/kafka:3.7.0
+    depends_on:
+      - kafka1
+      - kafka2
+      - kafka3
+    entrypoint: [ "/bin/sh", "-c", "echo 'Esperando al cluster Kafka...' && sleep 25 && for t in logs-nfv logs-rmep logs-recetaPapel logs-notificames logs-preciosNotificados logs-recetaVeterinaria; do /opt/kafka/bin/kafka-topics.sh --create --topic $$t --partitions 2 --replication-factor 3 --bootstrap-server kafka1:9092 --if-not-exists --config message.timestamp.type=LogAppendTime --config min.insync.replicas=2 || exit 1; done && echo 'Topics creados (RF=3, min.insync=2)'" ]
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    ports:
+      - "8082:8080"  # diagnóstico local; en prod kafka-ui NO se despliega expuesto
+    environment:
+      KAFKA_CLUSTERS_0_NAME: casi-prod
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:9092,kafka2:9092,kafka3:9092
+    depends_on:
+      - kafka1
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # ---------------- Shippers: un Fluent Bit POR NODO APISIX ----------------
+  # Mismo fluent-bit.conf que dev (los brokers van por la variable KAFKA_BROKERS).
+  fluent-bit-1:
+    image: fluent/fluent-bit:latest   # PENDIENTE (prod): pin a versión fija
+    environment:
+      - KAFKA_BROKERS=kafka1:9092,kafka2:9092,kafka3:9092
+    volumes:
+      - ./fluent-bit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - apisix1-logs:/var/log/apisix:ro
+      - flb1-storage:/var/log/flb-storage
+    depends_on:
+      - kafka1
+      - apisix1
+    deploy: &flb-limits
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    restart: unless-stopped
+
+  fluent-bit-2:
+    image: fluent/fluent-bit:latest   # PENDIENTE (prod): pin a versión fija
+    environment:
+      - KAFKA_BROKERS=kafka1:9092,kafka2:9092,kafka3:9092
+    volumes:
+      - ./fluent-bit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - apisix2-logs:/var/log/apisix:ro
+      - flb2-storage:/var/log/flb-storage
+    depends_on:
+      - kafka1
+      - apisix2
+    deploy: *flb-limits
+    restart: unless-stopped
+
+  # ---------------- Rotación: un logrotate POR NODO APISIX ----------------
+  # Igual que en dev: comparte volumen de logs y PID namespace de su nodo para el
+  # SIGUSR1 de reopen. OJO: al recrear el stack hay que recrearlos (up.ps1 lo hace).
+  log-rotator-1:
+    build: ./logrotate
+    image: casi-prod-logrotate
+    command: sh -c "while true; do logrotate -s /var/lib/logrotate/status /etc/logrotate.d/apisix-logs; sleep 60; done"
+    volumes:
+      - apisix1-logs:/usr/local/apisix/logs
+    pid: "service:apisix1"
+    depends_on:
+      - apisix1
+    restart: unless-stopped
+
+  log-rotator-2:
+    image: casi-prod-logrotate
+    command: sh -c "while true; do logrotate -s /var/lib/logrotate/status /etc/logrotate.d/apisix-logs; sleep 60; done"
+    volumes:
+      - apisix2-logs:/usr/local/apisix/logs
+    pid: "service:apisix2"
+    depends_on:
+      - apisix2
+      - log-rotator-1
+    restart: unless-stopped
+
+  # ---------------- Generador de carga (bajo demanda) ----------------
+  # docker compose -f docker-compose.casi-prod.yml --profile load run --rm k6 run /scripts/soak.js
+  k6:
+    image: grafana/k6:0.57.0
+    profiles: ["load"]
+    environment:
+      - BASE_URL=https://lb
+    volumes:
+      - ./casi-prod/k6:/scripts:ro
+
+volumes:
+  apisix1-logs:
+  apisix2-logs:
+  flb1-storage:
+  flb2-storage:

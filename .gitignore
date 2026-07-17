@@ -2,6 +2,11 @@
 # Usar .env.example como plantilla y mantener el .env real fuera del repositorio.
 .env
 
+# Entorno casi-prod: artefactos que se generan en local con casi-prod/up.ps1
+# (apisix.yaml derivado y certificados autofirmados de prueba con su clave privada).
+casi-prod/generated/
+casi-prod/certs/
+
 # Artefactos de compilacion de los proyectos .NET (tests/ApisixIntegrationTests).
 bin/
 obj/
