@@ -359,10 +359,19 @@ routes:
     service_id: recetaVeterinaria-service
     priority: 15
 
-  # ===================== Catch-all NFV =====================
-  # Cualquier otra ruta bajo prepronfvn.nodofarma.es/* — valida y registra.
+  # ===================== Catch-all NFV (acotado a sus prefijos) =====================
+  # Familias REALES de rutas de NFV (guía de interfaz v3.0.7). Lo que NodoFarma añada
+  # cae bajo estos prefijos; una familia nueva = añadir una línea a esta lista.
+  # OJO: NO volver a /* — el gateway se expone a internet y un catch-all total convierte
+  # cualquier URL escaneada en una entrada del log de negocio (→ Fluent Bit → Kafka) y,
+  # si trae un valor con forma de SOE, en una llamada a farmameterms (que al ser
+  # fail-closed se vuelve un vector de DoS: saturarlo bloquea el tráfico legítimo).
+  # Lo no reconocido recibe el 404 de APISIX sin ejecutar plugins ni loguear a Kafka.
   - id: nfv-all
-    uri: /*
+    uris:
+      - /verify/*
+      - /nodofarmaverificacion/*
+      - /nodofarmaverificacionbulk/*
     service_id: nfv-service
     priority: 1
 

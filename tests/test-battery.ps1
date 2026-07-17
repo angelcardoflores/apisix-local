@@ -419,7 +419,9 @@ if (-not $HasPharmacyCreds) {
 Write-Section "4. Plugin validate-conditions (rutas de negocio)"
 
 $businessRoutes = @(
-    @{ Name = "nfv-all (catch-all)";       Url = "$BaseUrl/cualquierCosa" },
+    # El catch-all NFV esta ACOTADO a los prefijos reales (/verify, /nodofarmaverificacion*):
+    # un path fuera de ellos ya no enruta (404 sin log ni farmameterms, a proposito).
+    @{ Name = "nfv-all (catch-all acotado)"; Url = "$BaseUrl/nodofarmaverificacion/3.0/cualquierCosa" },
     @{ Name = "rep-all (/rmep/*)";          Url = "$BaseUrl/rmep/algo" },
     @{ Name = "recetaPapel-all";            Url = "$BaseUrl/recetaPapel/algo" },
     @{ Name = "notificames-all";            Url = "$BaseUrl/stockfarma/algo" },
@@ -440,6 +442,15 @@ foreach ($b in $businessRoutes) {
     Assert-Test -Name "$($b.Name): SOE autorizado -> llega al backend real (no se pierde en el gateway)" `
         -Condition ($r.Status -gt 0) -Detail "HTTP $($r.Status): $($r.Body)"
 }
+
+Write-Host "  -- superficie de ataque: paths fuera de todo prefijo NO enrutan --"
+# El gateway se expone a internet: un path desconocido debe recibir el 404 de APISIX
+# SIN ejecutar plugins (ni linea en el log de negocio/Kafka, ni llamada a farmameterms),
+# aunque el atacante incluya un valor con forma de SOE valido. Si esto devolviera
+# 400/403/200 es que volvio a enrutar por un catch-all total: regresion de seguridad.
+$r = Invoke-Http -Method GET -Url "$BaseUrl/cualquierCosa?idFarmacia=$TestSoe"
+Assert-Test -Name "path desconocido con SOE valido -> 404 sin enrutar (no toca farmameterms ni Kafka)" `
+    -Condition ($r.Status -eq 404 -and $r.Body -match 'Route Not Found') -Detail "HTTP $($r.Status): $($r.Body)"
 
 # ---------------------------------------------------------------------------
 # 5. strip-json-fields -- /rmep/registrarActividad con SOE AUTORIZADO ($TestSoe):

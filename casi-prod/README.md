@@ -53,6 +53,10 @@ otros volúmenes y otros puertos (borde 9443/9081, kafka-ui 8082, métricas 9191
   Necesita `trusted_addresses` (CIDR del borde real) — depende del entorno de prod.
 - **Sin rate-limiting** (ni por farmacia ni global hacia NodoFarma). Decisión de negocio
   pendiente (D-docs); con 2 nodos stateless el límite se reparte por nodo (global/N).
+- **Sin filtro por `Host`**: el enrutado es solo por URI (el catch-all NFV ya está
+  acotado a sus prefijos reales). Las farmacias llegarán con un dominio PROPIO del
+  colegio (no el de NodoFarma), aún sin decidir: cuando exista, exigirlo en las rutas
+  (`hosts:`) o en el borde (SNI/host allowlist).
 - **Imágenes sin pinear** (fluent-bit/kafka-ui `latest`) y build de farmameterms clonando
   rama (no commit pineado).
 - **farmameterms sin `/health`**: K8s necesitará liveness/readiness.
